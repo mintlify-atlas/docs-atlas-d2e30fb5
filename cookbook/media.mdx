@@ -1,0 +1,63 @@
+---
+title: "Media Player Controls with MPRIS"
+description: "Display track info and control any MPRIS-compatible media player from your oatbar using oatbar-mpris variables and click handlers."
+---
+
+`oatbar-mpris` connects to any media player that implements the [MPRIS D-Bus interface](https://specifications.freedesktop.org/mpris-spec/latest/) — including Spotify, VLC, mpv, and Firefox. It continuously streams track metadata and playback state as oatbar variables, and provides subcommands to control playback from block click handlers.
+
+<Note>
+  `mpd` does not implement MPRIS natively. Use the [mpdris](https://github.com/jasger9000/mpdris) bridge daemon to expose mpd over MPRIS so `oatbar-mpris` can control it.
+</Note>
+
+## Setup
+
+Enable `oatbar-mpris` by adding it as a command in your `~/.config/oatbar/config.toml`:
+
+```toml
+[[command]]
+name="mpris"
+command="oatbar-mpris"
+```
+
+After restarting oatbar, the command streams variables like `mpris.track`, `mpris.playback_status`, `mpris.position`, and `mpris.length` into the `mpris:` namespace. See the [MPRIS Reference](/reference/mpris) for the full variable list.
+
+## Media player block
+
+This block displays the current track and controls playback via mouse clicks. It hides itself automatically when nothing is playing:
+
+```toml
+[[block]]
+name="media_player"
+type="text"
+value="${mpris:mpris.track}"
+show_if_matches=[['${mpris:mpris.playback_status}', 'Playing']]
+
+on_mouse_left="oatbar-mpris play-pause"
+on_mouse_right="oatbar-mpris next"
+on_mouse_middle="oatbar-mpris previous"
+```
+
+| Mouse button | Action |
+|---|---|
+| Left click | Play / Pause |
+| Right click | Next track |
+| Middle click | Previous track |
+
+## Progress bar
+
+`oatbar-mpris` polls the current playback position periodically and handles seeks automatically. Use a `number` block to render a progress bar alongside the position timestamps:
+
+```toml
+[[block]]
+name="media_progress"
+type="number"
+value="${mpris:mpris.position}"
+min_value="0"
+max_value="${mpris:mpris.length}"
+number_display="progress_bar"
+progress_bar_size=20
+output_format="${mpris:mpris.position_str} ${value} ${mpris:mpris.length_str}"
+show_if_matches=[['${mpris:mpris.playback_status}', 'Playing']]
+```
+
+`output_format` combines the human-readable position string (`position_str`), the visual progress bar (`${value}`), and the total duration (`length_str`) into a single bar display.

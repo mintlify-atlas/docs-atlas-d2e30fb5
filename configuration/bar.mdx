@@ -1,0 +1,147 @@
+---
+title: "Bar Configuration Reference"
+description: "Complete reference for the [[bar]] section in oatbar: height, position, monitor, block layout, margins, popup behavior, and conditional visibility."
+---
+
+A `[[bar]]` section defines a single panel window on your desktop. You can declare multiple `[[bar]]` sections in the same config to display bars on different monitors or at different positions. Each bar holds blocks arranged into left, center, and right zones, and can optionally hide itself until triggered by a mouse gesture or a data condition.
+
+## Properties
+
+<ParamField path="height" type="int" default="32">
+  Height of the bar in pixels.
+</ParamField>
+
+<ParamField path="position" type="string" default="bottom">
+  Vertical position of the bar on the screen. Accepted values: `top`, `bottom`, `center`.
+</ParamField>
+
+<ParamField path="monitor" type="string" default="primary">
+  Name of the monitor to display the bar on, as reported by `xrandr` (e.g. `eDP-1`, `HDMI-1`). Defaults to the primary monitor when omitted.
+</ParamField>
+
+<ParamField path="blocks_left" type="string[]" default="[]">
+  Ordered list of block names to align to the left side of the bar.
+</ParamField>
+
+<ParamField path="blocks_center" type="string[]" default="[]">
+  Ordered list of block names to align to the center of the bar.
+</ParamField>
+
+<ParamField path="blocks_right" type="string[]" default="[]">
+  Ordered list of block names to align to the right side of the bar.
+</ParamField>
+
+<ParamField path="margin" type="int | object" default="0">
+  Space between the bar and the screen edges. Accepts a single integer applied to all sides, or an object with individual fields:
+
+  ```toml
+  margin = {top = 5, bottom = 0, left = 10, right = 10}
+  ```
+</ParamField>
+
+<ParamField path="background" type="color" default="transparent">
+  Background color for the entire bar. Accepts hex colors: `#RRGGBB` or `#RRGGBBAA` (with alpha).
+</ParamField>
+
+<ParamField path="popup" type="bool" default="false">
+  When `true`, the bar is hidden by default and only appears when triggered by a block popup or the `popup_at_edge` mouse gesture. See [popup behavior](#popup-behavior) below.
+</ParamField>
+
+<ParamField path="popup_at_edge" type="bool" default="false">
+  When `true`, moving the mouse to the screen edge where the bar is positioned reveals the bar. Works in conjunction with `popup = true`.
+</ParamField>
+
+<ParamField path="show_if_matches" type="array" default="[]">
+  A list of `[expression, regex]` pairs. The bar is visible only when **all** pairs match — the expression (which supports `${...}` variable interpolation) matches its corresponding regex. See [conditional visibility](#conditional-visibility) below.
+</ParamField>
+
+## Complete example
+
+```toml
+[[bar]]
+height = 32
+position = "top"
+monitor = "eDP-1"
+background = "#1e1e2e"
+margin = {left = 10, right = 10, top = 5, bottom = 0}
+blocks_left = ["workspace"]
+blocks_center = ["window_title"]
+blocks_right = ["clock", "sys_info"]
+popup = false
+popup_at_edge = true
+show_if_matches = [["${desktop:workspace.active}", "1"]]
+```
+
+## Multi-monitor setup
+
+To show bars on multiple monitors, declare one `[[bar]]` section per monitor and set the `monitor` field to each monitor's name:
+
+```toml
+[[bar]]
+monitor = "eDP-1"
+position = "top"
+blocks_right = ["clock"]
+
+[[bar]]
+monitor = "HDMI-1"
+position = "top"
+blocks_right = ["clock"]
+```
+
+<Tip>
+Run `xrandr` in a terminal to list connected monitor names. Use the output name exactly as shown (e.g. `eDP-1`, `DP-2`).
+</Tip>
+
+## Popup behavior
+
+Oatbar supports bars that stay hidden until needed, useful for minimal desktop setups.
+
+Set `popup = true` on the bar, then configure individual blocks with a `popup` value to control when the bar appears:
+
+```toml
+[[bar]]
+popup = true
+popup_at_edge = true
+blocks_right = ["volume", "clock"]
+
+[[block]]
+name = "volume"
+type = "text"
+value = " ${audio:volume.value}%"
+# Reveal just this block when the volume variable changes
+popup = "block"
+popup_value = "${audio:volume.value}"
+```
+
+The three popup scope values for blocks are:
+
+| Block `popup` value | Effect |
+|---|---|
+| `block` | Only this block becomes visible |
+| `partial_bar` | The group of blocks around this one becomes visible |
+| `bar` | The entire bar becomes visible |
+
+`popup_at_edge = true` additionally allows the bar to appear when the user moves their mouse to the screen edge, independent of any block events.
+
+## Conditional visibility
+
+`show_if_matches` hides the entire bar unless a set of conditions are all satisfied. Each entry is a two-element array: a string expression (with variable interpolation) and a regex pattern.
+
+```toml
+# Only show this bar on workspace 1
+[[bar]]
+show_if_matches = [["${desktop:workspace.value}", "^1$"]]
+```
+
+```toml
+# Show only when both conditions are true
+[[bar]]
+show_if_matches = [
+  ["${desktop:workspace.value}", "^1$"],
+  ["${player:status}", "playing"]
+]
+```
+
+<Note>
+When `show_if_matches` is set, `popup` is automatically enabled internally — the bar behaves as a popup bar that appears only when all conditions match. You do not need to set `popup = true` separately.
+</Note>

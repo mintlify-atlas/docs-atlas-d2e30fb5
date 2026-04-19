@@ -1,0 +1,149 @@
+---
+title: "System Tray Reference: SNI Protocol Config"
+description: "Reference for oatbar-sni, the cross-platform SNI tray host: variables, mouse event handling, DBusMenu integration, and the sni.toml configuration options."
+---
+
+`oatbar-sni` is a cross-platform Status Notifier Item (SNI) host that runs as a background daemon. It registers on the D-Bus session bus as both a `StatusNotifierWatcher` and a `StatusNotifierHost`, collects metadata from every application that registers a tray item, and streams the full set of item properties as i3bar JSON to stdout. The stream is consumed by oatbar as an external command block source.
+
+`oatbar-sni` works on both X11 and Wayland sessions without any compositor-specific setup.
+
+## Variables
+
+When an application registers a tray item, `oatbar-sni` exposes the following variables. All names are prefixed with the application's SNI namespace identifier — referred to here as `AppID` (e.g. `spotify`, `nm-applet`):
+
+| Variable | Type | Description |
+|---|---|---|
+| `sni.AppID.visible` | `"1"` or `""` | `"1"` while the tray item is active; empty string when the application disconnects. Use with `show_if_matches` to hide the block automatically. |
+| `sni.AppID.dbus` | string | The D-Bus destination and path encoded as `destination:path`. Pass this to `oatbar-sni activate` to route click events. |
+| `sni.AppID.pixmap` | JSON array | Raw pixel data: `[width, height, byte0, byte1, ...]` in ARGB format. Bind this to a block's `pixmap` field to render the tray icon. |
+| `sni.AppID.icon_name` | string | Named icon from the system icon theme. *Requires the `gtk4_icons` feature, which is disabled by default.* |
+| `sni.AppID.icon_theme_path` | string | Additional search path for resolving `icon_name`. *Requires `gtk4_icons`.* |
+| `sni.AppID.title` | string | Application-supplied display title. |
+| `sni.AppID.status` | string | Item status as reported by the application (`Active`, `Passive`, `NeedsAttention`). |
+| `sni.AppID.category` | string | Item category (`ApplicationStatus`, `Communications`, `SystemServices`, `Hardware`). |
+| `sni.AppID.tooltip` | string | Tooltip text (title + description if both are set). Also used as `full_text` in the stream. |
+
+## Mouse event handling
+
+Forward mouse clicks from a block to the tray application using `oatbar-sni activate`:
+
+```bash
+oatbar-sni activate <DBUS> <BUTTON> <ABS_X> <ABS_Y>
+```
+
+| Argument | Description |
+|---|---|
+| `DBUS` | The `dbus` variable value from `sni.AppID.dbus`. |
+| `BUTTON` | One of `left`, `middle`, `right`. |
+| `ABS_X`, `ABS_Y` | Absolute screen coordinates of the click. Use `$ABS_X` / `$ABS_Y` from the block's on-click environment. |
+
+<Note>
+When `item_is_menu` is `true` for the item, all clicks (left and right) automatically open the DBusMenu context menu regardless of the button argument.
+</Note>
+
+**Example block configuration:**
+
+```toml
+[[block]]
+name = "tray_spotify"
+type = "text"
+value = "${sni:sni.spotify.full_text}"
+pixmap = "${sni:sni.spotify.pixmap}"
+show_if_matches = [["${sni:sni.spotify.visible}", "1"]]
+on_mouse_left  = "oatbar-sni activate ${sni:sni.spotify.dbus} left $ABS_X $ABS_Y"
+on_mouse_right = "oatbar-sni activate ${sni:sni.spotify.dbus} right $ABS_X $ABS_Y"
+```
+
+## Context menus (DBusMenu protocol)
+
+The SNI specification supports two context menu approaches:
+
+1. **Application-managed:** The application draws its own menu window. `oatbar-sni` simply forwards the `ContextMenu` call.
+2. **Bar-managed (DBusMenu):** The application exports menu items over D-Bus. `oatbar-sni` fetches the menu tree, pipes item labels to an external program via stdin, and reads the selection from stdout, then fires the `clicked` event for the chosen item.
+
+The default display command for bar-managed menus is:
+
+```bash
+rofi -dmenu -i -no-sort -hover-select -me-select-entry '' -me-accept-entry MousePrimary
+```
+
+### `sni.toml` configuration
+
+<ParamField path="dbusmenu_display_cmd" type="string">
+  Shell command used to display DBusMenu entries. The command receives menu items on stdin (one per line, prefixed with the item ID) and must print the selected line to stdout. Defaults to the `rofi` command above.
+</ParamField>
+
+Override by creating `~/.config/oatbar/sni.toml`:
+
+```toml
+# ~/.config/oatbar/sni.toml
+dbusmenu_display_cmd = "wofi --dmenu"
+```
+
+Any `dmenu`-compatible launcher works as a drop-in replacement.
+
+## DBusMenu CLI commands
+
+### `dbusmenu print`
+
+Dumps the full context menu tree of a tray item to the console. Useful for discovering item IDs and labels for scripted clicks.
+
+```bash
+oatbar-sni dbusmenu print <DBUS_ADDRESS>
+```
+
+Example output:
+
+```
+20    Hide VLC media player in taskbar
+19    ---
+18    Play
+13    ---
+9     Increase Volume
+8     Decrease Volume
+7     Mute
+5     Open Media
+4     Quit
+```
+
+Each line starts with the numeric item ID, followed by optional indentation for submenu depth, then the label.
+
+### `dbusmenu item-click`
+
+Programmatically clicks a menu item without user interaction. Useful for scripted automation or keybinding actions.
+
+```bash
+oatbar-sni dbusmenu item-click <DBUS_ADDRESS> --id <ITEM_ID>
+oatbar-sni dbusmenu item-click <DBUS_ADDRESS> --regex <PATTERN>
+```
+
+<ParamField path="--id" type="integer">
+  Click the menu item with this exact numeric ID (as shown by `dbusmenu print`). Mutually exclusive with `--regex`.
+</ParamField>
+
+<ParamField path="--regex" type="string">
+  Click the menu item whose label matches this regular expression. Fails with an error if zero or more than one item matches. Mutually exclusive with `--id`.
+</ParamField>
+
+Exactly one of `--id` or `--regex` must be provided.
+
+**Example — mute VLC from a keybinding:**
+
+```bash
+oatbar-sni dbusmenu item-click org.mpris.MediaPlayer2.vlc:/StatusNotifierItem --regex "^Mute$"
+```
+
+## Supported applications
+
+`oatbar-sni` works with any application that implements the [freedesktop StatusNotifierItem specification](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/), including:
+
+- Network managers (NetworkManager applet, `nm-tray`)
+- Audio mixers (PulseAudio, PipeWire tray icons)
+- Media players (Spotify, VLC, Rhythmbox)
+- Messaging apps (Telegram, Signal, Discord)
+- Cloud sync clients (Dropbox, Nextcloud)
+- Any application that uses a Qt or Electron system tray
+
+<Warning>
+Applications that use the legacy `XEmbed` system tray protocol (common in older GTK2/Qt4 apps) are not supported by `oatbar-sni`. Those apps must migrate to SNI or use a separate XEmbed tray utility.
+</Warning>

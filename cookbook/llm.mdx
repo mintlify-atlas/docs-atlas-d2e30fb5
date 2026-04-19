@@ -1,0 +1,410 @@
+---
+title: "LLM Integration: AI-Powered Bar Content"
+description: "Use oatbar-llm to summarize system data, analyze logs, fetch news, and generate custom bar content with Gemini, OpenAI, Anthropic, and more."
+---
+
+`oatbar-llm` is a utility that runs configured shell commands, feeds their output to a large language model as context, and returns structured answers in i3bar format for oatbar to display. This lets you surface AI-powered summaries — system health, git status, security alerts, news digests — directly on your status bar.
+
+## How it works
+
+`oatbar-llm` reads `~/.config/oatbar/llm.toml`. When invoked, it:
+
+1. Runs all `[[command]]` entries defined in `llm.toml` and collects their output.
+2. Assembles a prompt from that output plus any `knowledge_base` file you specify.
+3. Sends the prompt to your configured LLM provider.
+4. Outputs each `[[variable]]` answer in i3bar format so oatbar can bind it to a block.
+
+The LLM never executes commands itself. You control exactly what data is sent to the model.
+
+**Supported providers:** Google Gemini, OpenAI, Anthropic, Mistral, xAI, Ollama (local).
+
+See [LLM Configuration](/reference/llm) for the full provider setup and configuration reference.
+
+<Warning>
+  LLM output is non-deterministic. The examples below are illustrative — you may need to tune your prompts to get consistent output format or content for your specific model and use case. Use `oatbar-llm --mode=debug` to inspect raw model responses while iterating.
+</Warning>
+
+## Examples
+
+<AccordionGroup>
+  <Accordion title="System health check">
+    Use conky to generate a detailed system report and have the LLM analyze it for bottlenecks.
+
+    **1. Create `~/.config/oatbar/conky.conf`**
+
+    ```lua
+    conky.config = {
+        out_to_console = true,
+        out_to_x = false,
+        background = false,
+        update_interval = 1,
+        total_run_times = 1,
+        use_spacer = 'none',
+    }
+
+    conky.text = [[
+    System Health Report
+    --------------------
+    Uptime: ${uptime}
+    Load Avg: ${loadavg}
+    Processes: ${running_processes} running of ${processes} total
+
+    CPU: ${cpu}%
+    RAM: ${memperc}% (${mem}/${memmax})
+    Swap: ${swapperc}% (${swap}/${swapmax})
+
+    Disk Usage:
+    /      : ${fs_used /}/${fs_size /} (${fs_used_perc /}%)
+    /home  : ${fs_used /home}/${fs_size /home} (${fs_used_perc /home}%)
+
+    Network (eth0):
+    Up: ${upspeed eth0} (Total: ${totalup eth0})
+    Down: ${downspeed eth0} (Total: ${totaldown eth0})
+
+    Top CPU:
+    1. ${top name 1}: ${top cpu 1}%
+    2. ${top name 2}: ${top cpu 2}%
+    3. ${top name 3}: ${top cpu 3}%
+    4. ${top name 4}: ${top cpu 4}%
+    5. ${top name 5}: ${top cpu 5}%
+
+    Top Mem:
+    1. ${top_mem name 1}: ${top_mem mem 1}%
+    2. ${top_mem name 2}: ${top_mem mem 2}%
+    3. ${top_mem name 3}: ${top_mem mem 3}%
+    4. ${top_mem name 4}: ${top_mem mem 4}%
+    5. ${top_mem name 5}: ${top_mem mem 5}%
+    ]]
+    ```
+
+    **2. Configure `~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [[command]]
+    name = "conky_report"
+    command = "conky -c ~/.config/oatbar/conky.conf"
+    interval = 1800
+
+    [[variable]]
+    name = "health_check"
+    type = "string"
+    question = "Analyze this system report and summarize the health status. Highlight any resource hogs. Up to 5 words"
+
+    [[variable]]
+    name = "health_report"
+    type = "string"
+    question = "Generate a detailed bulleted report of the system health based on the data."
+    write_to = "/tmp/health_report.md"
+    ```
+
+    **3. Configure oatbar**
+
+    ```toml
+    [[command]]
+    name="conky_ai"
+    command="oatbar-llm"
+    interval=1800
+
+    [[block]]
+    name="health"
+    type="text"
+    value="${conky_ai:health_check.value}"
+    on_mouse_left="xdg-open /tmp/health_report.md"
+    ```
+
+    The bar shows a short health summary. Clicking it opens the full detailed report written to `/tmp/health_report.md`.
+  </Accordion>
+
+  <Accordion title="Git repository status">
+    Keep track of uncommitted changes in your current project without switching windows.
+
+    **`~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [llm]
+    provider="google"
+    name="gemini-2.5-flash"
+
+    [[command]]
+    name="git_status"
+    command="cd ~/Projects/my-project && git status -s && git diff --stat"
+
+    [[variable]]
+    name="git_summary"
+    type="string"
+    question="Summarize the uncommitted changes in 3-5 words. If clean, say 'Clean'."
+    ```
+
+    **oatbar config**
+
+    ```toml
+    [[command]]
+    name="git_ai"
+    command="oatbar-llm"
+    interval=600
+
+    [[block]]
+    name="git_status"
+    type="text"
+    value="Git: ${git_ai:git_summary.value}"
+    ```
+  </Accordion>
+
+  <Accordion title="Security monitor">
+    Monitor open ports and recent authentication failures for a quick security overview.
+
+    **`~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [llm]
+    provider="google"
+    name="gemini-2.5-flash"
+
+    [[command]]
+    name="ports"
+    command="ss -tuln"
+
+    [[command]]
+    name="auth_logs"
+    command="journalctl -u sshd -n 20 --no-pager"
+
+    [[variable]]
+    name="security_alert"
+    type="string"
+    question="Analyze open ports and sshd logs. Is there any suspicious activity?"
+    allowed_answers=["Safe", "Suspicious"]
+    ```
+
+    **oatbar config**
+
+    ```toml
+    [[command]]
+    name="security_ai"
+    command="oatbar-llm"
+    interval=3600
+
+    [[block]]
+    name="security"
+    type="text"
+    value="Sec: ${security_ai:security_alert.value}"
+    ```
+  </Accordion>
+
+  <Accordion title="Hacker News digest">
+    Fetch the HN RSS feed and surface the top stories most relevant to your interests.
+
+    **Create `~/.config/oatbar/hn_preferences.md`**
+
+    ```markdown
+    I am interested in:
+    - Rust, Go, C++
+    - System programming, Linux, Kernel
+    - AI, LLMs, Machine Learning
+    - Security, Cryptography
+
+    I am NOT interested in:
+    - Web frameworks (React, Vue, etc.)
+    ```
+
+    **`~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [llm]
+    provider="google"
+    name="gemini-2.5-flash"
+    knowledge_base="/home/user/.config/oatbar/hn_preferences.md"
+
+    [[command]]
+    name="hn_rss"
+    command="curl -s https://news.ycombinator.com/rss"
+
+    [[variable]]
+    name="top_stories"
+    type="string"
+    question="Extract the top 3 most interesting headlines from this RSS feed and combine them into a single, short sentence separated by pipes."
+    ```
+
+    **oatbar config**
+
+    ```toml
+    [[command]]
+    name="news"
+    command="oatbar-llm"
+    interval=10800  # Every 3 hours
+
+    [[block]]
+    name="news_feed"
+    type="text"
+    value="HN: ${news:top_stories.value}"
+    ```
+  </Accordion>
+
+  <Accordion title="Weather and outfit advisor">
+    Get clothing suggestions based on the current weather forecast.
+
+    **`~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [llm]
+    provider="google"
+    name="gemini-2.5-flash"
+
+    [[command]]
+    name="weather"
+    command="curl -s 'https://api.open-meteo.com/v1/forecast?latitude=40.76&longitude=-73.99&current=temperature_2m,weather_code'"
+
+    [[variable]]
+    name="outfit"
+    type="string"
+    question="Based on this weather JSON (temperature in Celsius), suggest a simple outfit (e.g., 'T-shirt & Shorts', 'Coat & Scarf'). Keep it under 5 words."
+    ```
+
+    **oatbar config**
+
+    ```toml
+    [[command]]
+    name="outfit_ai"
+    command="oatbar-llm"
+    interval=7200
+
+    [[block]]
+    name="outfit"
+    type="text"
+    value="Wear: ${outfit_ai:outfit.value}"
+    ```
+  </Accordion>
+
+  <Accordion title="Standup meeting helper">
+    Summarize your last 24 hours of git commits to prepare for your daily standup.
+
+    **`~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [llm]
+    provider="google"
+    name="gemini-2.5-flash"
+
+    [[command]]
+    name="my_commits"
+    command="cd ~/Projects/my-project && git log --author='My Name' --since='24 hours ago' --oneline"
+
+    [[variable]]
+    name="standup_notes"
+    type="string"
+    question="Create a bulleted list of my completed tasks for a standup meeting."
+    write_to="/tmp/standup_notes.md"
+    ```
+
+    **oatbar config**
+
+    ```toml
+    [[command]]
+    name="standup_ai"
+    command="oatbar-llm"
+    interval=3600
+
+    [[block]]
+    name="standup"
+    type="text"
+    value="Standup Prep"
+    on_mouse_left="xdg-open /tmp/standup_notes.md"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Knowledge base examples
+
+The `knowledge_base` field in `llm.toml` lets you supply a static Markdown file as additional context for every prompt. This is useful for making the LLM act as a specialized assistant that knows your personal preferences, runbooks, or style guides.
+
+<AccordionGroup>
+  <Accordion title="Code review style guide enforcer">
+    **Create `~/.config/oatbar/style_guide.md`**
+
+    ```markdown
+    # Team Style Guide
+    - Prefer `unwrap_or_else` over `unwrap`.
+    - Use `tracing` for logging, not `println!`.
+    - All public functions must have documentation.
+    - Variable names should be descriptive (no `x`, `y`, `temp`).
+    ```
+
+    **`~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [llm]
+    provider="google"
+    name="gemini-2.5-flash"
+    knowledge_base="/home/user/.config/oatbar/style_guide.md"
+
+    [[command]]
+    name="git_diff"
+    command="cd ~/Projects/my-project && git diff --cached"
+
+    [[variable]]
+    name="style_review"
+    type="string"
+    question="Review the git diff against the style guide. Point out any violations concisely."
+    ```
+  </Accordion>
+
+  <Accordion title="Error log analyzer with runbook">
+    **Create `~/.config/oatbar/runbook.md`**
+
+    ```markdown
+    # Incident Runbook
+    - **High CPU:** Check `top`, identify process. If `cargo`, ignore. If unknown, kill.
+    - **Disk Full:** Clean `/tmp` and `~/.cache`. Check `docker system df`.
+    - **SSH Failures:** Check `auth.log` for repeated IPs. Ban with `fail2ban`.
+    - **OOM:** Check kernel logs. Restart service.
+    ```
+
+    **`~/.config/oatbar/llm.toml`**
+
+    ```toml
+    [llm]
+    provider="google"
+    name="gemini-2.5-flash"
+    knowledge_base="/home/user/.config/oatbar/runbook.md"
+
+    [[command]]
+    name="sys_errors"
+    command="journalctl -p err -n 10 --no-pager"
+
+    [[variable]]
+    name="incident_action"
+    type="string"
+    question="Analyze the recent system errors. Based on the runbook, what is the recommended action?"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Tips
+
+<AccordionGroup>
+  <Accordion title="Debugging prompts">
+    Before connecting `oatbar-llm` to oatbar, run it manually to verify output:
+
+    ```bash
+    oatbar-llm --mode=debug
+    ```
+
+    This prints the raw model response, which is useful for refining your prompts before they appear on the bar.
+  </Accordion>
+
+  <Accordion title="Prompt engineering">
+    LLMs are sensitive to how questions are phrased:
+
+    - **Be specific:** Instead of "What's the status?", ask "Summarize the system status in 3 words based on these logs."
+    - **Define output format:** State the expected format explicitly (e.g., "Format: adjective only").
+    - **Use `allowed_answers`:** For binary or categorical questions, constrain the answer set to prevent unexpected output.
+    - **Iterate in debug mode:** Tweak your prompt until you get consistent results before setting a long interval.
+  </Accordion>
+
+  <Accordion title="Quota and cost management">
+    LLM API calls can be rate-limited or billed per token:
+
+    - **Monitor your usage** on your provider's dashboard.
+    - **Increase intervals** for non-critical data. Use `interval=3600` for weather or news, `interval=10800` (3 hours) for RSS feeds.
+    - **Consolidate queries:** Combine related data gathering into a single `oatbar-llm` config file with multiple `[[variable]]` entries, rather than running separate instances.
+  </Accordion>
+</AccordionGroup>

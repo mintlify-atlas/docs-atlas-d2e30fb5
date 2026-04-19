@@ -1,0 +1,363 @@
+---
+title: "Data Sources: System Stats and Custom Scripts"
+description: "Feed your oatbar blocks with built-in system utilities, third-party bar scripts, HTTP APIs, files, and sockets — all in TOML."
+---
+
+oatbar keeps its built-in plugins minimal and instead lets you wire up data from anywhere: built-in system utilities, other bar ecosystems, HTTP APIs, files, or sockets. Every data source becomes a `[[command]]` entry that streams values into variables your blocks can reference.
+
+## Built-in blocks
+
+<AccordionGroup>
+  <Accordion title="Clock">
+    Run `date` on an interval and display the output in a text block.
+
+    ```toml
+    [[command]]
+    name="clock"
+    command="date '+%a %b %e %H:%M:%S'"
+    interval=1
+
+    [[block]]
+    name = 'clock'
+    type = 'text'
+    value = '${clock:value}'
+    ```
+
+    If you do not need to show seconds, increase the `interval` value to reduce CPU wake-ups.
+  </Accordion>
+
+  <Accordion title="Keyboard layout and indicators">
+    `oatbar-keyboard` streams keyboard layouts and lock indicators in i3bar format. Configure your layouts with `setxkbmap` first:
+
+    ```bash
+    setxkbmap -layout us,ua -option grp:alt_space_toggle
+    ```
+
+    Enable the command:
+
+    ```toml
+    [[command]]
+    name="keyboard"
+    command="oatbar-keyboard"
+    ```
+
+    **Layout switcher** using an `enum` block:
+
+    ```toml
+    [[block]]
+    name = 'layout'
+    type = 'enum'
+    active = '${keyboard:layout.active}'
+    variants = '${keyboard:layout.variants}'
+    on_mouse_left = "oatbar-keyboard layout set $BLOCK_INDEX"
+    ```
+
+    **Lock indicators** such as Caps Lock:
+
+    ```toml
+    [[block]]
+    name = 'caps_lock'
+    type = 'text'
+    value = '${keyboard:indicator.caps_lock.full_text}'
+    ```
+  </Accordion>
+
+  <Accordion title="App launcher">
+    A simple text block with an icon font glyph and a click handler to launch an application:
+
+    ```toml
+    [[block]]
+    name='browser'
+    type = 'text'
+    value = "<span font='Font Awesome 6 Free 22'></span> "
+    on_mouse_left = 'chrome'
+    ```
+  </Accordion>
+
+  <Accordion title="Active workspaces and windows">
+    `oatbar-desktop` talks to your window manager via the EWMH protocol to stream workspace and window title information:
+
+    ```toml
+    [[command]]
+    name="desktop"
+    command="oatbar-desktop"
+
+    [[block]]
+    name = 'workspace'
+    type = 'enum'
+    active = '${desktop:workspace.active}'
+    variants = '${desktop:workspace.variants}'
+    # Optional icon replacements
+    replace = [
+       ["1",""],
+       ["2",""],
+       ["3",""]
+    ]
+    font="Font Awesome 6 Free 13"
+    on_mouse_left = "oatbar-desktop $BLOCK_INDEX"
+
+    [[block]]
+    name='window'
+    type = 'text'
+    value = '${desktop:window_title.value|max:100}'
+    pango_markup = false  # Window titles may contain raw HTML.
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## System stats with oatbar-stats
+
+`oatbar-stats` streams CPU, memory, network, and battery data in i3bar format. Enable it once and use any of its variables across as many blocks as you like.
+
+```toml
+[[command]]
+name="stats"
+command="oatbar-stats"
+```
+
+After restarting oatbar, inspect available variables:
+
+```bash
+oatctl var ls | grep '^stats:'
+```
+
+Example output:
+
+```ini
+stats:cpu.full_text=cpu:  2%
+stats:cpu.percent=2
+stats:memory.free=8744980480
+stats:memory.full_text=mem: 73% 32.9 GB
+stats:memory.percent=73
+stats:memory.total=32915705856
+stats:memory.used=24170725376
+stats:net.igc0.full_text=igc0: 192.168.0.160
+stats:net.igc0.ipv4_0_addr=192.168.0.160
+stats:net.igc0.rx_per_sec=1704
+stats:net.igc0.tx_per_sec=1110
+```
+
+<Tabs>
+  <Tab title="CPU / Memory">
+    Use `full_text` variables for a quick start. They are pre-formatted and ready to display:
+
+    ```toml
+    [[block]]
+    name="cpu"
+    type="text"
+    value="${stats:cpu.full_text}"
+
+    [[block]]
+    name="memory"
+    type="text"
+    value="${stats:memory.full_text}"
+    ```
+  </Tab>
+  <Tab title="Network">
+    Display a specific interface by its name (e.g., `igc0`):
+
+    ```toml
+    [[block]]
+    name="ethernet"
+    type="text"
+    value="${stats:net.igc0.full_text}"
+    ```
+  </Tab>
+  <Tab title="Battery">
+    Use the `instance` index (usually `0`) for the primary battery. The block hides itself when no battery variable is present:
+
+    ```toml
+    [[block]]
+    name="battery"
+    type="text"
+    value="<b>batt:</b> ${stats:battery.0.charge}%"
+    show_if_matches=[["${stats:battery.0.charge}", ".+"]]
+    ```
+  </Tab>
+  <Tab title="Disk space">
+    Disk usage requires a separate shell command since `oatbar-stats` does not include it. Use `df` with a polling interval:
+
+    ```toml
+    [[command]]
+    name="home_free"
+    command="df -h /home | tail -1 | awk '{print $5}'"
+    interval=60
+
+    [[block]]
+    name='home_free'
+    type = 'text'
+    value = '<b>/home</b> ${home_free:value}'
+    ```
+  </Tab>
+</Tabs>
+
+## Third-party data sources
+
+oatbar speaks the i3bar JSON protocol natively, so any tool that outputs it works as a drop-in data source.
+
+<AccordionGroup>
+  <Accordion title="i3status">
+    Configure `~/.config/i3status/config` to use i3bar output format:
+
+    ```conf
+    general {
+            output_format = "i3bar"
+    }
+
+    order += cpu_usage
+
+    cpu_usage {
+       format = "%usage"
+    }
+    ```
+
+    Running `i3status` in your terminal should now print JSON. Add it to oatbar:
+
+    ```toml
+    [[command]]
+    name="i3status"
+    command="i3status"
+
+    [[block]]
+    name='cpu'
+    type = 'number'
+    value = "${i3status:cpu_usage.full_text}"
+    number_type = "percent"
+    output_format="<b>CPU:</b>${value}"
+    number_display="text"
+    ```
+
+    Switch `number_display` to `"progress_bar"` for a visual bar instead of text.
+  </Accordion>
+
+  <Accordion title="i3blocks and i3blocks-contrib">
+    If you already have an i3blocks configuration, plug it in directly:
+
+    ```toml
+    [[command]]
+    name="i3blocks"
+    command="i3blocks"
+    ```
+
+    You can also use individual scripts from the [i3blocks-contrib](https://github.com/vivien/i3blocks-contrib) collection without going through i3blocks itself:
+
+    ```bash
+    git clone https://github.com/vivien/i3blocks-contrib
+    cd ./i3blocks-contrib/cpu_usage2
+    make
+    ./cpu_usage2 -l "cpu: "
+    # cpu: <span> 39.79%</span>
+    ```
+
+    ```toml
+    [[command]]
+    name="cpu_usage2"
+    command="/path/to/cpu_usage2 -l 'cpu: '"
+
+    [[block]]
+    name="cpu_usage2"
+    type="text"
+    value="${cpu_usage2:value}"
+    ```
+  </Accordion>
+
+  <Accordion title="conky">
+    conky outputs plain text lines that oatbar reads as a multi-line stream. Create `~/.oatconkyrc`:
+
+    ```lua
+    conky.config = {
+        out_to_console = true,
+        out_to_x = false,
+        update_interval = 1.0,
+    }
+
+    conky.text = [[
+    $memperc%
+    $cpu%
+    ]]
+    ```
+
+    Then map each line to a named variable using `line_names`:
+
+    ```toml
+    [[command]]
+    name="conky"
+    command="conky -c ~/.oatconkyrc"
+    line_names=["mem","cpu"]
+
+    [[block]]
+    name='cpu'
+    type = 'number'
+    value = "${conky:cpu}"
+    number_type = "percent"
+    number_display = "text"
+    output_format="<b>CPU:</b>${value}"
+
+    [[block]]
+    name='mem'
+    type = 'number'
+    value = "${conky:mem}"
+    number_type = "percent"
+    number_display = "text"
+    output_format="<b>MEM:</b>${value}"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Other data sources
+
+<Tabs>
+  <Tab title="HTTP APIs">
+    JSON APIs that don't require authentication are easy to integrate with `curl` and `jq`:
+
+    ```bash
+    curl 'https://api.ipify.org?format=json'
+    # {"ip":"1.2.3.4"}
+    ```
+
+    ```toml
+    [[command]]
+    name="ip"
+    command="curl 'https://api.ipify.org?format=json' | jq -r .ip"
+    interval=1800
+
+    [[block]]
+    name="ip"
+    type="text"
+    value="my ip: ${ip:value}"
+    ```
+
+    <Note>
+      Set a generous `interval` (e.g., `1800` for 30 minutes) for external APIs to avoid rate limiting.
+    </Note>
+  </Tab>
+  <Tab title="File watching">
+    Use `fswatch` (Linux) to emit file contents whenever the file changes:
+
+    ```toml
+    [[command]]
+    command="cat ./file; fswatch --event Updated ./file | xargs -I {} cat {}"
+    ```
+  </Tab>
+  <Tab title="Sockets">
+    Use `socat` to read from TCP, SSL, or Unix sockets:
+
+    ```toml
+    # TCP socket
+    [[command]]
+    command="socat TCP:localhost:7777 -"
+
+    # SSL socket
+    [[command]]
+    command="socat OPENSSL:localhost:7777 -"
+
+    # Unix socket
+    [[command]]
+    command="socat UNIX-CONNECT:/path/to/socket -"
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  oatbar auto-detects whether a command outputs i3bar JSON format (starting with `{"version":1}`) or plain text lines. No extra configuration is needed — just point a `[[command]]` at any program and run `oatctl var ls` to see the variables it exposes.
+</Note>

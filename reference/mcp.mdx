@@ -1,0 +1,265 @@
+---
+title: "oatbar-mcp: Model Context Protocol Server"
+description: "Reference for oatbar-mcp: available MCP tools, mcp.toml config fields, MCP variable output, and how to connect Claude, Cursor, or any MCP client."
+---
+
+`oatbar-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that exposes oatbar's internal variable system and IPC commands to AI assistants. It lets MCP-compatible clients read live bar state, inject content, trigger data refreshes, report status on the bar itself, and restart oatbar — all in real time over a stdio transport.
+
+The binary requires the `mcp` Cargo feature (enabled by default):
+
+```bash
+# Build only oatbar-mcp
+cargo build --release --features mcp --bin oatbar-mcp
+```
+
+## Starting the server
+
+`oatbar-mcp` communicates exclusively over stdio. It is not started manually — your MCP client process-spawns it.
+
+```bash
+oatbar-mcp [--instance-name <NAME>]
+```
+
+<ParamField path="--instance-name" type="string" default="oatbar">
+  Unique name of the running oatbar instance to connect to. Must match the instance name oatbar was started with.
+</ParamField>
+
+The server connects to oatbar via a Unix domain socket. The socket path is resolved in priority order: `$XDG_RUNTIME_DIR`, then `$XDG_STATE_HOME`, then the system temp directory. The socket file is named `oatbar/<instance_name>.sock` within that directory.
+
+## Configuration file
+
+`oatbar-mcp` reads an optional config from `~/.config/oatbar/mcp.toml`. All fields have defaults and the file may be omitted entirely.
+
+```toml
+# ~/.config/oatbar/mcp.toml
+
+# Regex patterns for variables MCP clients cannot read or write.
+hidden_variables = ["desktop:window\\..*"]
+
+# Seconds mcp:recent stays "1" after a status report. Default: 5.
+recent_timeout_seconds = 5
+
+# Optional name suffix for mcp variables.
+# Unset: mcp:value / mcp:recent
+# Set to "claude": mcp:claude.value / mcp:claude.recent
+mcp_name = "assistant"
+```
+
+<ParamField path="hidden_variables" type="list of regex strings" default="[]">
+  Variable name patterns to hide from MCP clients. Variables matching any pattern cannot be read with `get_var`, written with `set_var`, or listed by `list_vars`. Useful for privacy (e.g. hiding window titles that reveal what you are working on).
+</ParamField>
+
+<ParamField path="recent_timeout_seconds" type="integer" default="5">
+  How long (in seconds) `mcp:recent` stays `"1"` after a status update before automatically resetting to `""`.
+</ParamField>
+
+<ParamField path="mcp_name" type="string">
+  Optional name suffix. When set, MCP variable names change from `mcp:value` / `mcp:recent` to `mcp:<name>.value` / `mcp:<name>.recent`. Useful when running multiple MCP clients simultaneously so each has its own status slot on the bar.
+</ParamField>
+
+## MCP status variables
+
+When `report_status` (or any tool with `human_description`) is called, `oatbar-mcp` writes two variables into oatbar's variable system:
+
+| Variable | Value | Description |
+|---|---|---|
+| `mcp:value` | status string | The last status message reported by the MCP client. |
+| `mcp:agent` | agent name string | The agent name provided via `agent_name` (e.g. `Claude Desktop`). |
+| `mcp:recent` | `"1"` or `""` | Set to `"1"` on status update, cleared after `recent_timeout_seconds`. |
+
+When `mcp_name = "assistant"`, these become `mcp:assistant.value`, `mcp:assistant.agent`, and `mcp:assistant.recent`.
+
+Display the MCP status slot on your bar using `show_if_matches`:
+
+```toml
+[[block]]
+name = "mcp_status"
+type = "text"
+value = "${mcp:value}"
+show_if_matches = [["${mcp:recent}", "1"]]
+```
+
+## Tools
+
+All tools accept an optional `context` object with two shared fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `human_description` | string (optional) | Shown on the bar immediately as a status update (sets `mcp:value` and `mcp:recent`). Recommended for logging which operation the agent is performing. |
+| `agent_name` | string (optional) | Name of the MCP client issuing the command (e.g. `"Claude Desktop"`). Clients should set this so users can see which agent is active on their bar. |
+
+---
+
+### `list_vars`
+
+Lists oatbar variables and their current values. Variables matching `hidden_variables` are excluded.
+
+<ParamField path="filter" type="string (regex)">
+  Only return variables whose names match this regular expression.
+</ParamField>
+
+<ParamField path="names_only" type="boolean">
+  If `true`, return only variable names without values. Saves LLM tokens when exploring what data is available. Useful because some values (like icon pixmaps) can be very large.
+</ParamField>
+
+```json
+// Example response (names_only = false)
+{
+  "clock:time": "14:32",
+  "mpris:mpris.title": "Bohemian Rhapsody",
+  "mpris:mpris.playback_status": "Playing"
+}
+```
+
+---
+
+### `get_var`
+
+Gets the current value of a single variable.
+
+<ParamField path="name" type="string" required>
+  Variable name (e.g. `clock:time`). Returns an error if the variable matches `hidden_variables`.
+</ParamField>
+
+---
+
+### `set_var`
+
+Sets a variable to a new value. Variables do not need to exist beforehand; they are created on first write. The bar redraws immediately.
+
+<ParamField path="name" type="string" required>
+  Variable name. Returns an error if the variable matches `hidden_variables`.
+</ParamField>
+
+<ParamField path="value" type="string" required>
+  New value. Plain text; Pango markup rendering is controlled by the block that displays the variable, not the variable itself.
+</ParamField>
+
+---
+
+### `poke`
+
+Forces an immediate refresh of one or all commands by interrupting their interval timer. Equivalent to `oatctl poke`.
+
+<ParamField path="command" type="string">
+  Name of the command to poke. If omitted, pokes all commands.
+</ParamField>
+
+---
+
+### `report_status`
+
+Writes a short status string to `mcp:value` and sets `mcp:recent` to `"1"` for `recent_timeout_seconds`. Intended for MCP clients to show live activity on the bar without performing any other IPC action.
+
+<ParamField path="status" type="string" required>
+  Short status message (e.g. `"Building..."`, `"Summarising email..."`). Sets `mcp:value` and triggers `mcp:recent`.
+</ParamField>
+
+---
+
+### `restart_oatbar`
+
+Restarts the connected oatbar instance cleanly via IPC, preserving the original command line. Use this after editing `config.toml` to apply changes without terminal disruption.
+
+---
+
+### `dump_svg`
+
+Dumps the current rendered bar state to an SVG file. Useful for debugging layout or rendering issues.
+
+<ParamField path="path" type="string" required>
+  Absolute path to write the SVG file to (e.g. `/tmp/bar.svg`).
+</ParamField>
+
+<ParamField path="index" type="integer" required>
+  Index of the bar to dump (usually `0`).
+</ParamField>
+
+<Note>
+If you just restarted oatbar or changed config, wait a few seconds before calling `dump_svg` to ensure variables have propagated and the bar state is stable.
+</Note>
+
+## Connecting an MCP client
+
+Add `oatbar-mcp` to your MCP client configuration. The exact format varies by client.
+
+<AccordionGroup>
+
+<Accordion title="Claude Desktop">
+
+Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) or the equivalent config on Linux:
+
+```json
+{
+  "mcpServers": {
+    "oatbar": {
+      "command": "/usr/local/bin/oatbar-mcp",
+      "args": ["--instance-name", "oatbar"]
+    }
+  }
+}
+```
+
+</Accordion>
+
+<Accordion title="Cursor">
+
+Open **Settings → MCP** and add a new server entry:
+
+```json
+{
+  "oatbar": {
+    "command": "/usr/local/bin/oatbar-mcp",
+    "args": ["--instance-name", "oatbar"]
+  }
+}
+```
+
+</Accordion>
+
+<Accordion title="Generic MCP client (JSON config)">
+
+```json
+{
+  "mcpServers": {
+    "oatbar": {
+      "command": "/path/to/oatbar-mcp",
+      "args": ["--instance-name", "oatbar"]
+    }
+  }
+}
+```
+
+Replace `/path/to/oatbar-mcp` with the actual binary path (`which oatbar-mcp` after installation).
+
+</Accordion>
+
+</AccordionGroup>
+
+## Full mcp.toml example
+
+```toml
+# ~/.config/oatbar/mcp.toml
+
+# Hide window titles and desktop workspace names from the AI
+hidden_variables = [
+  "desktop:window_title\\..*",
+  "desktop:workspace\\..*",
+]
+
+# Keep the "active" indicator on the bar for 10 seconds after each action
+recent_timeout_seconds = 10
+
+# Use a named slot so two agents don't overwrite each other
+mcp_name = "claude"
+```
+
+With this config, place the following block in `config.toml` to display a live AI status indicator:
+
+```toml
+[[block]]
+name = "ai_activity"
+type = "text"
+value = "AI: ${mcp:claude.value}"
+show_if_matches = [["${mcp:claude.recent}", "1"]]
+```

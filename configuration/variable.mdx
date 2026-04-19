@@ -1,0 +1,235 @@
+---
+title: "Variables: Named Data in Oatbar"
+description: "How oatbar variables work: command-produced variables, standalone [[var]] sections, ${command:name} access syntax, filters, switch-case logic, and oatctl."
+---
+
+Variables are named string values that carry data from commands into blocks. Most variables are produced automatically when a `[[command]]` runs and its output is parsed. You can also declare standalone `[[var]]` sections that pre-process or transform data independently of any single block — useful when the same derived value is needed across multiple blocks.
+
+## Variables from commands
+
+When oatbar runs a command, its output is automatically stored as variables under a namespace equal to the command's `name`. A simple plain-text command produces `${name:value}`:
+
+```toml
+[[command]]
+name = "clock"
+command = "date +%H:%M"
+interval = 60
+```
+
+This creates `${clock:value}`, updated every 60 seconds.
+
+An i3bar-format command produces multiple named variables per data stream. For example, `oatbar-desktop` creates:
+
+```
+desktop:workspace.active
+desktop:workspace.value
+desktop:workspace.variants
+desktop:workspace.full_text
+desktop:window_title.value
+desktop:window_title.full_text
+```
+
+The namespace pattern is:
+- `command_name:stream_name.variable` for i3bar streams
+- `command_name:stream_name.instance.variable` when the i3bar entry has an `instance` field
+
+## Inspecting live variables
+
+Use `oatctl` while oatbar is running to see all active variables and their current values:
+
+```bash
+oatctl var ls
+```
+
+Example output:
+
+```
+clock:value=14:32
+desktop:window_title.full_text=window: Alacritty
+desktop:window_title.value=Alacritty
+desktop:workspace.active=0
+desktop:workspace.full_text=workspace: 1
+desktop:workspace.value=1
+desktop:workspace.variants=1,2
+```
+
+```bash
+# See all available oatctl subcommands
+oatctl var help
+```
+
+### Forcing a command refresh
+
+You can poke a command to skip its interval timer and re-run immediately:
+
+```bash
+# Poke a specific command by name
+oatctl poke clock
+
+# Poke all commands
+oatctl poke
+```
+
+This is useful when an event (such as a network change or volume adjustment) happens outside oatbar's update cycle.
+
+## Accessing variables
+
+Inside block `value`, `output_format`, `show_if_matches`, and event handler properties, use `${...}` to reference variables:
+
+| Syntax | Example | Result |
+|---|---|---|
+| `${command:var}` | `${clock:value}` | Current value of the `value` variable in the `clock` command namespace |
+| `${command:stream.var}` | `${desktop:workspace.value}` | Sub-property from an i3bar stream |
+| `${command:stream.instance.var}` | `${net:eth0.speed}` | Sub-property scoped to an instance |
+| `${var:name}` | `${var:status_icon}` | Value of a standalone `[[var]]` section |
+
+## Filters
+
+Filters transform a variable's value inline within the `${...}` expression. Chain multiple filters with `|`.
+
+```toml
+value = '${desktop:window_title.value|def:(no window)|max:80}'
+```
+
+### Available filters
+
+<ParamField path="def" type="string">
+  Sets a default value when the variable is empty or unset.
+
+  ```
+  ${title|def:(no title)}
+  ```
+</ParamField>
+
+<ParamField path="max" type="int">
+  Truncates the value to the given character length, appending `...` if truncated.
+
+  ```
+  ${title|max:50}
+  ```
+</ParamField>
+
+<ParamField path="align" type="string">
+  Aligns the value to a fixed-width field. Syntax: `align:[filler][direction][width]`
+
+  - `direction`: `<` left, `^` center, `>` right
+  - `filler`: optional character (default: space)
+  - `width`: target width in characters
+
+  ```
+  ${cpu|align:>3}        →  " 42"  (right-align, space filler, width 3)
+  ${label|align:<10}     →  "hello     "  (left-align, width 10)
+  ${value|align:->10}    →  "-----hello"  (right-align, dash filler, width 10)
+  ${value|align:_^10}    →  "__hello___"  (center, underscore filler, width 10)
+  ```
+</ParamField>
+
+## Standalone variables with `[[var]]`
+
+Standalone variables let you derive and name a value once and reuse it across multiple blocks, or apply complex transformations that would be cumbersome to repeat inline.
+
+Supported properties:
+
+<ParamField path="name" type="string" required>
+  Unique name for the variable. Reference it in blocks as `${var:name}`.
+</ParamField>
+
+<ParamField path="value" type="string">
+  The variable's value. Supports `${...}` interpolation from command variables.
+</ParamField>
+
+<ParamField path="replace" type="array" default="[]">
+  List of `[regex, replacement]` pairs applied to `value`. Capture groups are supported.
+</ParamField>
+
+<ParamField path="replace_first_match" type="bool" default="false">
+  When `true`, stops after the first replacement that matches. Enables switch-case logic.
+</ParamField>
+
+### Basic example
+
+```toml
+# Transform a raw color value into a Pango attribute string
+[[var]]
+name = "clock_color_attr"
+value = '${clock:color}'
+replace = [["(.+)", "foreground='$1'"]]
+
+# Use the transformed variable in a block
+[[block]]
+name = "clock"
+type = "text"
+value = "<span ${var:clock_color_attr}>${clock:value}</span>"
+```
+
+### Switch-case logic
+
+`replace_first_match = true` lets you map a set of known input values to specific outputs, with an optional catch-all at the end. Processing stops after the first match, so order matters:
+
+```toml
+[[var]]
+name = "status_icon"
+value = "${player:status}"
+replace_first_match = true
+replace = [
+  ["^playing$", "▶"],
+  ["^paused$",  "⏸"],
+  ["^stopped$", "⏹"],
+  [".*",        ""],   # catch-all / default
+]
+
+[[block]]
+name = "player_status"
+type = "text"
+value = "${var:status_icon} ${player:title|def:(nothing playing)}"
+```
+
+### Ordering constraint
+
+Standalone variables can reference other standalone variables, but only those declared **earlier** in the config file. Forward references produce undefined behavior:
+
+```toml
+# OK: base_color is declared before derived_attr
+[[var]]
+name = "base_color"
+value = "${player:color|def:#888888}"
+
+[[var]]
+name = "derived_attr"
+value = "${var:base_color}"
+replace = [["(.+)", "foreground='$1'"]]
+```
+
+<Warning>
+Declaring a `[[var]]` that references another `[[var]]` defined later in the file will produce undefined or empty values. Always declare dependencies first.
+</Warning>
+
+## Complete example
+
+```toml
+[[command]]
+name = "player"
+command = "playerctl -F metadata --format '{{status}}\n{{title}}\n{{artist}}'"
+line_names = ["status", "title", "artist"]
+
+# Map playback status to a display icon
+[[var]]
+name = "player_icon"
+value = "${player:status}"
+replace_first_match = true
+replace = [
+  ["^Playing$", "▶"],
+  ["^Paused$",  "⏸"],
+  [".*",        "⏹"],
+]
+
+# Show player info only when something is playing or paused
+[[block]]
+name = "media"
+type = "text"
+value = "${var:player_icon} ${player:title|max:40} — ${player:artist|max:30}"
+show_if_matches = [["${player:status}", "^(Playing|Paused)$"]]
+on_mouse_left = "playerctl play-pause"
+on_scroll_up = "playerctl next"
+on_scroll_down = "playerctl previous"
+```

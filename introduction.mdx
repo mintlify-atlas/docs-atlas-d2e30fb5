@@ -1,0 +1,83 @@
+---
+title: "Oatbar: Standalone Desktop Bar for X11 and Wayland"
+description: "Oatbar is a Unix-way status bar that turns any script output — plain text, JSON, or images — into a fully featured desktop bar without custom plugins."
+---
+
+Oatbar is a standalone desktop status bar for X11 and Wayland window managers. Inspired by `i3bar`'s JSON stream approach, it takes the idea further: any script that writes to stdout — whether plain text, a JSON stream, or binary image data — becomes a live bar widget with no custom plugin required. You configure behavior in a single TOML file, and oatbar handles rendering, theming, and interactivity.
+
+## How oatbar compares
+
+The table below shows how oatbar stacks up against common alternatives: basic bars (e.g. `i3bar`, `waybar`), bars with built-in plugins (e.g. `polybar`), and DIY toolkit approaches (e.g. `eww`, `ags`).
+
+| Feature | **oatbar** | Basic bars | Bars with built-in plugins | DIY toolbar kits |
+|---------|:-------:|:-----:|:----:|:------:|
+| Native X11 & Wayland support | **✅** | — | — | **✅** |
+| Built-in system data | **✅** | **✅** | **✅** | — |
+| Text widgets from custom data | **✅** | **✅** | **✅** | **✅** |
+| Advanced widgets | **✅** | **✅** | — | **✅** |
+| Advanced widgets with data from a custom script | **✅** | — | — | **✅** |
+| Display image files from a custom script | **✅** | — | — | **✅** |
+| Generate images dynamically in a custom script | **✅** | — | — | **✅** |
+| Control all appearance from a custom script | **✅** | — | — | **✅** |
+| Minimal coding | **✅** | **✅** | **✅** | — |
+| Built-in plugins have no appearance advantage over custom scripts | **✅** | — | — | **✅** |
+| Unix-way input via pipes — no forced programming language | **✅** | **✅** | **✅** | — |
+| Consume data from polybar, i3blocks, i3status, conky ecosystems | **✅** | — | — | **✅** |
+| LLM integration (Gemini, ChatGPT, Ollama, etc.) | **✅** | — | — | **✅** |
+| System Tray support (SNI protocol) | **✅** | — | **✅** | **✅** |
+| MCP server for AI assistant integration | **✅** | — | — | — |
+
+<Note>
+  Most bars are either X11-only or Wayland-only. Oatbar supports both natively, including first-class support for **sway** and **hyprland** on Wayland, and **i3**, **bspwm**, and other ICCCM-compliant managers on X11.
+</Note>
+
+## Design philosophy
+
+Oatbar follows the Unix philosophy: do one thing, do it well, and compose with other tools. Data flows into the bar through pipes. A `[[command]]` entry runs any executable and reads its stdout. A `[[block]]` entry maps that data to a widget. Neither side knows or cares about the other's implementation.
+
+This means you can reuse community scripts written for `polybar`, `i3blocks`, `i3status`, or `conky` without modification — if they write to stdout, oatbar can display them.
+
+## Minimal working config
+
+The following config shows all the essential pieces: a bar definition, two commands, and two blocks.
+
+```toml
+[[bar]]
+height = 32
+blocks_left = ["workspace"]
+blocks_right = ["clock"]
+
+[[command]]
+name = "clock"
+command = "date '+%a %b %e %H:%M:%S'"
+interval = 1
+
+[[command]]
+name = "desktop"
+command = "oatbar-desktop"
+
+[[block]]
+name = "workspace"
+type = "enum"
+active = "${desktop:workspace.active}"
+variants = "${desktop:workspace.variants}"
+on_mouse_left = "oatbar-desktop $BLOCK_INDEX"
+
+[[block]]
+name = "clock"
+type = "text"
+value = "${clock:value}"
+```
+
+The `clock` command runs `date` every second and sends its output as plain text. The `desktop` command runs `oatbar-desktop` — a companion binary shipped with oatbar — and streams structured JSON. Both are consumed by blocks that reference their output using `${command_name:variable}` interpolation.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Install oatbar" icon="download" href="/installation">
+    Install oatbar on ArchLinux, Ubuntu/Debian, or from source using Cargo.
+  </Card>
+  <Card title="Build your first bar" icon="sliders" href="/quickstart">
+    Follow the quickstart to launch oatbar and configure a clock and workspace switcher.
+  </Card>
+</CardGroup>

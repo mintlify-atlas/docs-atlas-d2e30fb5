@@ -1,0 +1,193 @@
+---
+title: "Command Configuration: Feeding Data to Oatbar"
+description: "Reference for [[command]] in oatbar: scheduling, output formats (plain, i3bar, auto), multi-line output via line_names, and polybar/i3blocks compatibility."
+---
+
+A `[[command]]` section tells oatbar to run an external shell program and capture its output as variables. Commands are the primary way to bring live data — time, CPU usage, network state, media playback, and more — into the bar. Oatbar runs each command as `sh -c "your command"`, so basic shell syntax like pipes, substitutions, and redirects all work.
+
+## Properties
+
+<ParamField path="name" type="string" required>
+  Unique identifier for this command. The name becomes the namespace for all variables produced by the command. For example, a command named `clock` produces `${clock:value}`.
+</ParamField>
+
+<ParamField path="command" type="string" required>
+  The shell command to execute. Oatbar runs it via `sh -c`, so pipes, substitutions, and shell built-ins are supported.
+</ParamField>
+
+<ParamField path="interval" type="int" default="10">
+  Number of seconds to wait after the command exits before running it again. Has no effect when `once = true` or when the command runs indefinitely (streams output continuously).
+</ParamField>
+
+<ParamField path="once" type="bool" default="false">
+  When `true`, the command runs exactly once at startup and is never restarted. Useful for static data such as the kernel version or hostname.
+</ParamField>
+
+<ParamField path="format" type="string" default="auto">
+  Output format of the command. Accepted values: `plain`, `i3bar`, `auto`. In `auto` mode, oatbar inspects the first line of output to detect whether it matches the i3bar JSON header; if not, it falls back to plain text. See [format types](#format-types) below.
+</ParamField>
+
+<ParamField path="line_names" type="string[]" default="[]">
+  Names for variables when the command outputs multiple lines per update cycle. For example, `line_names = ["user", "host"]` maps the first output line to `${cmd:user}` and the second to `${cmd:host}`. When empty, all output maps to `${cmd:value}`.
+</ParamField>
+
+## Format types
+
+Oatbar supports three output formats. In practice, `auto` works correctly for almost all commands and does not need to be set explicitly.
+
+<Tabs>
+  <Tab title="plain">
+    Plain text — the command prints one value per line to stdout. Each line updates `${name:value}` (or the variables named in `line_names`).
+
+    ```toml
+    [[command]]
+    name = "clock"
+    command = "date +%H:%M"
+    interval = 60
+    format = "plain"
+    ```
+
+    This sets `${clock:value}` to the current time every 60 seconds.
+
+    If the command runs indefinitely and prints new lines continuously, oatbar updates the variable on each line without waiting for the interval. The interval only applies after the command exits.
+
+    ```toml
+    # A continuously streaming plain command
+    [[command]]
+    name = "battery"
+    command = "while true; do cat /sys/class/power_supply/BAT0/capacity; sleep 30; done"
+    format = "plain"
+    ```
+  </Tab>
+  <Tab title="i3bar">
+    The [i3bar JSON protocol](https://i3wm.org/docs/i3bar-protocol.html) — a structured format that carries multiple named data streams in a single command output. This is the richest format and is used by all built-in oatbar plugins.
+
+    ```toml
+    [[command]]
+    name = "desktop"
+    command = "oatbar-desktop"
+    format = "i3bar"
+    ```
+
+    The command outputs a JSON stream. Each entry has a `name` field (and optionally `instance`) that scopes its variables. For example, `oatbar-desktop` produces:
+
+    ```json
+    {"version":1}
+    [
+      [{"full_text":"workspace: 1","name":"workspace","active":0,"value":"1","variants":"1,2,3"},
+       {"full_text":"window: Alacritty","name":"window_title","value":"Alacritty"}]
+    ]
+    ```
+
+    This single command creates all of these variables:
+
+    ```bash
+    $ oatctl var ls
+    desktop:workspace.active=0
+    desktop:workspace.value=1
+    desktop:workspace.variants=1,2,3
+    desktop:workspace.full_text=workspace: 1
+    desktop:window_title.value=Alacritty
+    desktop:window_title.full_text=window: Alacritty
+    ```
+
+    If an entry has an `instance` field, the variable name becomes `command_name:name.instance.variable`.
+  </Tab>
+  <Tab title="auto">
+    Oatbar reads the first line of output and tries to parse it as an i3bar JSON header (`{"version":1}`). If that succeeds, i3bar format is used; otherwise the command is treated as plain text.
+
+    ```toml
+    # format defaults to "auto" — no need to set it explicitly
+    [[command]]
+    name = "disk_free"
+    command = "df -h / | tail -1 | awk '{print $5}'"
+    interval = 60
+    ```
+
+    <Note>
+    `auto` detection reads the first output line to decide the format. If your plain-text command happens to output something that looks like a JSON object on its first line, set `format = "plain"` explicitly.
+    </Note>
+  </Tab>
+</Tabs>
+
+## Multi-line output with `line_names`
+
+When a command outputs several related values in a fixed sequence, use `line_names` to assign each line to a distinct variable:
+
+```toml
+[[command]]
+name = "user_info"
+command = "echo $USER; echo $HOSTNAME"
+line_names = ["user", "host"]
+```
+
+This produces `${user_info:user}` and `${user_info:host}`. Oatbar collects lines in groups of `len(line_names)` before emitting a variable update, so all named variables are updated atomically.
+
+## How restart timing works
+
+When a command exits (successfully or not), oatbar waits `interval` seconds before running it again. If the command runs indefinitely — printing lines in a loop — the interval has no effect until the process exits.
+
+You can also skip the wait and force an immediate re-run using `oatctl`:
+
+```bash
+# Poke a specific command to run now
+oatctl poke clock
+
+# Poke all commands at once
+oatctl poke
+```
+
+## Examples
+
+### Clock (plain, periodic)
+
+```toml
+[[command]]
+name = "clock"
+command = "date '+%a %d %b  %H:%M'"
+interval = 60
+```
+
+### Desktop info (i3bar, streaming)
+
+```toml
+[[command]]
+name = "desktop"
+command = "oatbar-desktop"
+```
+
+### Disk usage (plain, periodic)
+
+```toml
+[[command]]
+name = "disk"
+command = "df -h / | tail -1 | awk '{print $5}'"
+interval = 60
+```
+
+### Static system info (run once)
+
+```toml
+[[command]]
+name = "uname"
+command = "uname -r"
+once = true
+```
+
+### Multi-line: user and host
+
+```toml
+[[command]]
+name = "system"
+command = "echo $USER; hostname"
+line_names = ["user", "host"]
+interval = 3600
+```
+
+## Compatibility with existing scripts
+
+Oatbar's plain format is compatible with most [polybar scripts](https://github.com/polybar/polybar-scripts) that output plain text — as long as they do not use polybar-specific formatting tags.
+
+[i3blocks raw format](https://vivien.github.io/i3blocks/#_format) plugins can also be used via `line_names` set to the standard i3blocks field names (`full_text`, `short_text`, `color`, `urgent`).
+
+Scripts written for [conky](https://github.com/brndnmtthws/conky) that output plain text work without modification.

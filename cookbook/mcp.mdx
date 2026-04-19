@@ -1,0 +1,113 @@
+---
+title: "AI Assistant Bar Config via MCP Server"
+description: "Connect AI assistants to oatbar via oatbar-mcp to read bar state, edit config, inject content, and restart oatbar in real time."
+---
+
+`oatbar-mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server that gives AI assistants live access to oatbar's variable system. Connected assistants can read bar state, write new content, trigger data refreshes, edit your config file, and restart oatbar — all in a single conversation.
+
+See the [MCP Reference](/reference/mcp) for setup instructions and the full configuration reference.
+
+## Bar configurator
+
+The most powerful use of `oatbar-mcp` is letting an AI assistant act as a configuration helper for your bar. Connect `oatbar-mcp` to your MCP client, then ask in plain language:
+
+- *"Show me what variables are available on the bar."*
+- *"Add a block showing disk usage on the right side."*
+- *"Why is my clock block not visible?"*
+- *"Change the background of the workspace block to `#2d2d2d`."*
+
+The assistant can:
+
+<CardGroup cols={2}>
+  <Card title="Read and explain config" icon="file-text">
+    Read your `~/.config/oatbar/config.toml` and explain what each block does.
+  </Card>
+  <Card title="Edit blocks" icon="pencil">
+    Add, remove, or rearrange blocks, and tune colors, fonts, padding, and separators.
+  </Card>
+  <Card title="Inspect live variables" icon="eye">
+    Call `list_vars` to diagnose why a block is not showing up.
+  </Card>
+  <Card title="Apply changes instantly" icon="refresh-cw">
+    Call `restart_oatbar` to apply config changes — no terminal needed.
+  </Card>
+</CardGroup>
+
+## Live activity indicator
+
+Show what the MCP client is doing as it works. The assistant reports short status messages — `"Building..."`, `"Searching..."`, `"Editing config.toml"` — via `report_status`. The status clears automatically when activity stops.
+
+Add this block to display it:
+
+```toml
+[[block]]
+name = "mcp_status"
+type = "text"
+value = "${mcp:value}"
+show_if_matches = [["${mcp:recent}", "1"]]
+```
+
+## Inject custom content
+
+Ask the assistant to put anything on your bar — a reminder, an issue count, a quote:
+
+- *"Put 'Focus: finish the parser' on my bar."*
+
+The assistant calls `set_var` with a name like `mcp:message`. Display it with:
+
+```toml
+[[block]]
+name = "ai_message"
+type = "text"
+value = "${mcp:message}"
+show_if_matches = [["${mcp:message}", ".+"]]
+```
+
+Blocks support [Pango markup](https://docs.gtk.org/Pango/pango_markup.html) in their `value` field, so the assistant can write a plain string and you can still apply styling from the block config itself.
+
+## Read bar state for context
+
+The assistant can call `list_vars` or `get_var` to read what oatbar currently knows and use that as context for its responses:
+
+- **System summary:** The assistant reads `stats:cpu` and `stats:memory` and returns a human-readable summary — no shell commands needed.
+- **Focused workspace:** The assistant reads `desktop:workspace.value` and can suggest actions based on current context.
+
+## Force-refresh stale data
+
+If bar data looks outdated, ask the assistant to trigger an immediate re-run:
+
+- *"My clock block looks stuck — refresh it."*
+
+The assistant calls `poke` with `command = "clock"` to restart that command's interval immediately, or with no command to refresh everything at once.
+
+## Privacy: hiding variables
+
+Some variables you may not want an MCP client to read — for example, the focused window title may reveal what you are working on. Use `hidden_variables` in `~/.config/oatbar/mcp.toml`:
+
+```toml
+# ~/.config/oatbar/mcp.toml
+hidden_variables = ["desktop:window\\..*"]
+```
+
+The assistant receives an access-denied error if it tries to read or write any variable matching these patterns.
+
+## Multiple concurrent clients
+
+If you run more than one MCP client simultaneously, assign each client its own namespace with `mcp_name` to prevent their status variables from colliding:
+
+```toml
+# ~/.config/oatbar/mcp.toml
+mcp_name = "assistant"
+```
+
+Then reference the namespaced variables in your blocks:
+
+```toml
+[[block]]
+name = "mcp_status"
+type = "text"
+value = "${mcp:assistant.value}"
+show_if_matches = [["${mcp:assistant.recent}", "1"]]
+```
+
+Each client gets its own `value` and `recent` variables under its configured name.

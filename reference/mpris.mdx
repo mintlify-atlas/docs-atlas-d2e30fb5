@@ -1,0 +1,135 @@
+---
+title: "MPRIS Media Integration Reference"
+description: "Variables, CLI control commands, and configuration details for oatbar-mpris, the MPRIS2 media player stream daemon for oatbar."
+---
+
+`oatbar-mpris` connects to the D-Bus session bus, discovers all running MPRIS2-compatible media players, selects the most active one (preferring `Playing` over `Paused` over anything else), and continuously streams playback metadata as i3bar JSON to stdout. It also exposes control subcommands for scripting media actions.
+
+The daemon monitors `PropertiesChanged` signals, `Seeked` events, player bus ownership changes, and polls position every second for smooth progress tracking. When a player disconnects, it emits an empty block and waits for the next player to appear.
+
+## Variables
+
+All variables are exposed under the `mpris` block name. Assuming your oatbar command is named `mpris`, variables are available as `${mpris:mpris.<field>}`.
+
+| Variable | Type | Description |
+|---|---|---|
+| `mpris.full_text` | string | Formatted `music: <artist> - <title>` string, or just title/artist if the other is missing. Empty when nothing is playing. |
+| `mpris.track` | string | Same as `full_text` but without the `music: ` prefix. |
+| `mpris.title` | string | Track title from MPRIS metadata (`xesam:title`). |
+| `mpris.artist` | string | Track artist(s) from MPRIS metadata (`xesam:artist`). Multiple artists are joined with `, `. |
+| `mpris.album` | string | Album name from MPRIS metadata (`xesam:album`). |
+| `mpris.playback_status` | string | Current state: `Playing`, `Paused`, or `Stopped`. |
+| `mpris.player` | string | Short name of the active player (e.g. `spotify`, `vlc`, `rhythmbox`). |
+| `mpris.player_name` | string | Full identity string from `MediaPlayer2.Identity` (e.g. `Spotify`). |
+| `mpris.volume` | integer | Player volume level (0–100). |
+| `mpris.length` | integer | Track duration in whole seconds. Absent if the player does not report `mpris:length`. |
+| `mpris.length_str` | string | Track duration formatted as `MM:SS` or `HH:MM:SS`. |
+| `mpris.position` | integer | Current playback position in whole seconds at the time of the last sample. |
+| `mpris.position_str` | string | Current position formatted as `MM:SS` or `HH:MM:SS`. |
+| `mpris.position_ts` | integer | Unix timestamp (seconds) of when the position sample was taken. Use with `rate` for interpolation. |
+| `mpris.rate` | float | Current playback rate multiplier (typically `1.0`). |
+
+<Note>
+Position is sampled on every property change and every second tick. For a perfectly smooth progress bar, compute `current_pos = position + (now - position_ts) * rate` in a script or template.
+</Note>
+
+## CLI commands
+
+`oatbar-mpris` doubles as a media control client. Subcommands find the currently active player automatically using the same priority logic as streaming mode (Playing > Paused > other).
+
+**Usage:**
+
+```bash
+oatbar-mpris [COMMAND]
+```
+
+Running with no command starts the streaming daemon.
+
+### Playback control
+
+| Command | Description |
+|---|---|
+| `play` | Start or resume playback. |
+| `pause` | Pause playback. |
+| `play-pause` | Toggle between playing and paused. |
+| `next` | Skip to the next track. |
+| `previous` | Go to the previous track. |
+| `stop` | Stop playback entirely. |
+| `seek <PERCENT>` | Seek to a percentage of the track (0.0–100.0). |
+
+**Examples:**
+
+```bash
+# Toggle play/pause from a keybinding
+oatbar-mpris play-pause
+
+# Jump to the halfway point of the current track
+oatbar-mpris seek 50
+
+# Skip to the next track
+oatbar-mpris next
+```
+
+<Warning>
+`seek` requires the track to have `mpris:length` and `mpris:trackid` metadata. Players that do not expose this data will return an error.
+</Warning>
+
+## Integrating with oatbar config
+
+Add `oatbar-mpris` as an external command source and reference its variables in a block:
+
+```toml
+[[command]]
+name = "mpris"
+command = "oatbar-mpris"
+
+[[block]]
+name = "now_playing"
+type = "text"
+value = "${mpris:mpris.full_text}"
+show_if_matches = [["${mpris:mpris.playback_status}", "Playing|Paused"]]
+on_mouse_left   = "oatbar-mpris play-pause"
+on_mouse_right  = "oatbar-mpris next"
+```
+
+### Displaying a progress bar
+
+Use `position` and `length` with a `number` block in `progress_bar` display mode:
+
+```toml
+[[block]]
+name = "progress"
+type = "number"
+value = "${mpris:mpris.position}"
+min_value = "0"
+max_value = "${mpris:mpris.length}"
+number_display = "progress_bar"
+progress_bar_size = 20
+output_format = "${mpris:mpris.position_str} ${value} ${mpris:mpris.length_str}"
+show_if_matches = [["${mpris:mpris.playback_status}", "Playing"]]
+```
+
+## Supported players
+
+`oatbar-mpris` works with any MPRIS2-compliant media player, including:
+
+<CardGroup cols={2}>
+  <Card title="Spotify" icon="spotify">
+    Full metadata and playback control support.
+  </Card>
+  <Card title="VLC">
+    Full metadata, position, and DBus menu integration.
+  </Card>
+  <Card title="Rhythmbox">
+    GNOME music player with full MPRIS2 support.
+  </Card>
+  <Card title="MPD / mpc">
+    Via `mpd-mpris` or similar bridge daemons.
+  </Card>
+  <Card title="Elisa">
+    KDE music player with complete MPRIS2 implementation.
+  </Card>
+  <Card title="Firefox / Chromium">
+    Browser media playback exposed via MPRIS2.
+  </Card>
+</CardGroup>

@@ -1,80 +1,234 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quickstart: Build Your First Bar"
+description: "Go from a fresh oatbar install to a working bar with a clock, workspace switcher, and live variable inspection using oatctl in under ten minutes."
 ---
 
-## Get started in three steps
+This guide walks you through launching oatbar, understanding the default config it generates, and extending it with your own blocks. By the end you will have a working bar with a clock and workspace switcher, and you will know how to use `oatctl` to inspect what data is flowing through the bar at runtime.
 
-Get your documentation site running locally and make your first customization.
+## Build your first bar
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Install oatbar">
+    If you have not installed oatbar yet, do so now:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    cargo install oatbar
+    ```
 
-### Step 2: Deploy your changes
+    See the [installation guide](/installation) for system dependency requirements.
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Launch oatbar">
+    Run oatbar from your terminal or add it to your window manager's startup script:
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+    ```bash
+    oatbar
+    ```
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    On the first launch, oatbar creates a default config at `~/.config/oatbar/config.toml` and displays a bar at the top of your screen. The default bar includes a workspace switcher, active window title, keyboard layout indicator, disk usage, and clock.
+  </Step>
 
-### Step 3: Go live
+  <Step title="Open the config file">
+    Open the generated config in your editor:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    $EDITOR ~/.config/oatbar/config.toml
+    ```
 
-## Next steps
+    The default config defines one `[[bar]]`, several `[[command]]` entries that run external scripts, and `[[block]]` entries that map command output to widgets.
+  </Step>
 
-Now that you have your docs running, explore these key features:
+  <Step title="Understand the structure">
+    Every oatbar config has three kinds of top-level entries:
+
+    - **`[[bar]]`** — defines the bar itself: height, position, and which blocks appear on the left and right.
+    - **`[[command]]`** — runs an external program and reads its stdout. Each command has a `name` you reference from blocks.
+    - **`[[block]]`** — a widget that renders data. It references command output using `${command_name:variable}` interpolation.
+
+    Here is the default config in full:
+
+    ```toml
+    [[bar]]
+    height = 32
+    blocks_left = ["launcher", "workspace", "active_window"]
+    blocks_right = ["layout", "sep", "disk_free", "sep", "clock"]
+    background = "#191919dd"
+    position = "top"
+
+    [[var]]
+    name = "theme_color"
+    value = "#c7f2bb"
+
+    [[default_block]]
+    background = "#191919dd"
+    active_background = "#333333dd"
+    active_overline_color = "${theme_color}"
+    active_foreground = "${theme_color}"
+    active_output_format = '<span weight="bold">${value}</span>'
+
+    [[command]]
+    name = "disk_free"
+    command = "df -h / | tail -1 | awk '{print $5}'"
+    interval = 60
+
+    [[command]]
+    name = "clock"
+    command = "date '+%a %b %e %H:%M:%S'"
+    interval = 1
+
+    [[command]]
+    name = "desktop"
+    command = "oatbar-desktop"
+
+    [[command]]
+    name = "keyboard"
+    command = "oatbar-keyboard"
+
+    [[block]]
+    name = "launcher"
+    type = "text"
+    value = "<span foreground='${theme_color}'>Run</span>"
+    on_mouse_left = "rofi -show drun"
+
+    [[block]]
+    name = "workspace"
+    type = "enum"
+    active = "${desktop:workspace.active}"
+    variants = "${desktop:workspace.variants}"
+    on_mouse_left = "oatbar-desktop $BLOCK_INDEX"
+
+    [[block]]
+    name = "layout"
+    type = "text"
+    value = "${keyboard:layout.value}"
+    on_mouse_left = "oatbar-keyboard layout next"
+
+    [[block]]
+    name = "disk_free"
+    type = "text"
+    value = '<span foreground="${theme_color}"><b>/</b></span> ${disk_free:value}'
+
+    [[block]]
+    name = "clock"
+    type = "text"
+    value = "${clock:value}"
+
+    [[block]]
+    name = "active_window"
+    type = "text"
+    value = ":: ${desktop:window_title.value} ::"
+    show_if_matches = [["${desktop:window_title.value}", ".+"]]
+    pango_markup = false
+    on_mouse_left = "rofi -show window"
+
+    [[block]]
+    name = "sep"
+    type = "text"
+    value = "|"
+    padding = 0.0
+    foreground = "#777777"
+    separator_type = "gap"
+    ```
+  </Step>
+
+  <Step title="Add a custom clock block">
+    To add a clock that shows only the time (no date), append a new command and block to your config:
+
+    ```toml
+    [[command]]
+    name = "time_only"
+    command = "date '+%H:%M'"
+    interval = 1
+
+    [[block]]
+    name = "time_only"
+    type = "text"
+    value = "${time_only:value}"
+    ```
+
+    Then add `"time_only"` to `blocks_right` in your `[[bar]]`:
+
+    ```toml
+    [[bar]]
+    height = 32
+    blocks_right = ["layout", "sep", "disk_free", "sep", "time_only"]
+    ```
+
+    Save the file and restart oatbar:
+
+    ```bash
+    oatctl restart
+    ```
+  </Step>
+
+  <Step title="Add a workspace switcher">
+    The `oatbar-desktop` companion binary ships with oatbar and streams structured workspace data as JSON. The default config already includes this. Here is the relevant section on its own for clarity:
+
+    ```toml
+    [[command]]
+    name = "desktop"
+    command = "oatbar-desktop"
+
+    [[block]]
+    name = "workspace"
+    type = "enum"
+    active = "${desktop:workspace.active}"
+    variants = "${desktop:workspace.variants}"
+    on_mouse_left = "oatbar-desktop $BLOCK_INDEX"
+    ```
+
+    The `enum` block type renders a list of selectable values. `${desktop:workspace.active}` is the currently focused workspace, and `${desktop:workspace.variants}` is the full list. Clicking a workspace button runs `oatbar-desktop $BLOCK_INDEX`, where `$BLOCK_INDEX` is the zero-based position of the clicked item.
+
+    <Note>
+      `oatbar-desktop` provides first-class support for **sway** and **hyprland**. On other window managers it falls back to EWMH/NetWM properties.
+    </Note>
+  </Step>
+
+  <Step title="Inspect live variables with oatctl">
+    While oatbar is running, you can inspect every variable in real time using `oatctl`:
+
+    ```bash
+    oatctl var ls
+    ```
+
+    This prints all current variable values, for example:
+
+    ```
+    clock:value=Sun Apr 19 14:32:07
+    desktop:workspace.active=1
+    desktop:workspace.variants=1,2,3
+    keyboard:layout.value=us
+    disk_free:value=42%
+    ```
+
+    Use this to debug block expressions and verify that your commands are producing the expected output.
+
+    <Tip>
+      You can also get or set individual variables:
+
+      ```bash
+      oatctl var get clock:value
+      oatctl var set theme_color "#facd5a"
+      ```
+
+      Setting a variable updates the bar immediately without a restart.
+    </Tip>
+  </Step>
+</Steps>
+
+## What to read next
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Configuration concepts" icon="book" href="/configuration/concepts">
+    Learn how bars, commands, blocks, and variables compose into a full configuration.
+  </Card>
+  <Card title="Block reference" icon="square-code" href="/configuration/block">
+    See all block types — text, enum, image, and more — and their available options.
+  </Card>
+  <Card title="Data cookbook" icon="database" href="/cookbook/data">
+    Connect oatbar to system stats, third-party scripts, and community data sources.
+  </Card>
+  <Card title="LLM integration" icon="robot" href="/cookbook/llm">
+    Feed script output through an LLM and display the result directly in your bar.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

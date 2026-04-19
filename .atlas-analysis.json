@@ -1,0 +1,87 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Oatbar",
+  "projectDescription": "A standalone, highly customizable desktop status bar for X11 and Wayland window managers, powered by external scripts and built-in LLM integration.",
+  "theme": "palm",
+  "primaryColor": "#909090",
+  "lightColor": "#252525",
+  "darkColor": "#c9c9c9",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/concepts",
+              "configuration/bar",
+              "configuration/command",
+              "configuration/block",
+              "configuration/variable"
+            ]
+          },
+          {
+            "group": "Cookbook",
+            "pages": [
+              "cookbook/data",
+              "cookbook/appearance",
+              "cookbook/tray",
+              "cookbook/media",
+              "cookbook/llm",
+              "cookbook/mcp",
+              "cookbook/advanced"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/binaries",
+              "reference/llm",
+              "reference/tray",
+              "reference/mpris",
+              "reference/mcp"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Native X11 and Wayland support (sway, hyprland, i3, bspwm)",
+    "Unix-way data pipeline: pipe any script output into bar widgets",
+    "Rich block types: text, number/progress bar, enum selector, image",
+    "LLM integration via oatbar-llm (Gemini, OpenAI, Anthropic, Ollama, etc.)",
+    "System tray support via SNI protocol (oatbar-sni)",
+    "MCP server for AI assistant configuration (oatbar-mcp)",
+    "MPRIS media player integration (oatbar-mpris)",
+    "i3bar/i3status/polybar/conky data source compatibility",
+    "Variable interpolation with ${command:var} syntax",
+    "Popup bars and conditional block visibility",
+    "oatctl CLI for inspecting live bar state"
+  ],
+  "publicApiSurface": [
+    "oatbar — main bar process",
+    "oatctl — CLI control tool (oatctl var ls, oatctl poke)",
+    "oatbar-desktop — workspace/window manager data stream",
+    "oatbar-keyboard — keyboard layout and indicator stream",
+    "oatbar-stats — system stats data stream",
+    "oatbar-llm — LLM data processing utility",
+    "oatbar-sni — system tray (SNI protocol) server",
+    "oatbar-mpris — MPRIS media player data stream",
+    "oatbar-mcp — Model Context Protocol server",
+    "[[bar]] config section",
+    "[[block]] config section (types: text, number, enum, image)",
+    "[[command]] config section",
+    "[[var]] config section",
+    "[[default_block]] config section"
+  ]
+}

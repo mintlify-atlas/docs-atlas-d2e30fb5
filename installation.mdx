@@ -1,0 +1,133 @@
+---
+title: "Install Oatbar on Linux"
+description: "Install oatbar on ArchLinux, Ubuntu/Debian, or any Linux system from source using Cargo, with full X11 and Wayland support out of the box."
+---
+
+Oatbar is distributed as a Cargo crate and as a native package on NetBSD. On Linux, you build it from source using the Rust toolchain, which gives you a single self-contained binary. The build process is straightforward: install the system dependencies for your distribution, then run `cargo install oatbar`.
+
+## Supported platforms
+
+Oatbar runs on both X11 and Wayland compositors. The following window managers are supported with first-class integration:
+
+- **Wayland:** sway, hyprland
+- **X11:** i3, bspwm, and other ICCCM-compliant window managers
+
+<Note>
+  Wayland support is implemented in pure Rust and requires no additional system libraries beyond those listed below. The `libxcb`/`x11-xcb` dependency is only needed for X11.
+</Note>
+
+## Install
+
+<Steps>
+  <Step title="Install Rust and Cargo">
+    Oatbar is built with Rust. Install `cargo` through your distribution's package manager or via [rustup.rs](https://rustup.rs):
+
+    ```bash
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+    ```
+
+    If you already have Rust installed, make sure it is up to date:
+
+    ```bash
+    rustup update
+    ```
+  </Step>
+
+  <Step title="Install system dependencies">
+    Install the required development libraries for your distribution.
+
+    <Tabs>
+      <Tab title="ArchLinux">
+        ```bash
+        # For both X11 and Wayland (default)
+        pacman -Sy pango cairo libxcb pkgconf
+
+        # For Wayland only (build with --no-default-features -F wayland)
+        pacman -Sy pango cairo pkgconf
+        ```
+      </Tab>
+      <Tab title="Ubuntu / Debian">
+        ```bash
+        # For both X11 and Wayland (default)
+        apt-get install -y build-essential pkg-config \
+          libssl-dev libxkbcommon-dev libcairo2-dev libpango1.0-dev libx11-xcb-dev
+
+        # For Wayland only (build with --no-default-features -F wayland)
+        apt-get install -y build-essential pkg-config libssl-dev libxkbcommon-dev \
+          libcairo2-dev libpango1.0-dev
+        ```
+      </Tab>
+      <Tab title="Other distributions">
+        Install the development packages for the following libraries:
+
+        - SSL
+        - libxkbcommon
+        - Cairo
+        - Pango
+        - x11-xcb (only required for X11 support)
+
+        Consult your distribution's package manager for the exact package names.
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Install oatbar via Cargo">
+    ```bash
+    cargo install oatbar
+    ```
+
+    This compiles and installs the `oatbar` binary along with its companion tools: `oatbar-desktop`, `oatbar-keyboard`, `oatbar-stats`, `oatbar-mpris`, `oatbar-sni`, and `oatctl`.
+
+    <Tip>
+      To build without X11 support (Wayland only), use:
+      ```bash
+      cargo install oatbar --no-default-features --features wayland
+      ```
+    </Tip>
+  </Step>
+
+  <Step title="Launch oatbar for the first time">
+    Run oatbar from your terminal:
+
+    ```bash
+    oatbar
+    ```
+
+    On the first launch, oatbar creates a default config at `~/.config/oatbar/config.toml` and starts rendering a bar with a clock, workspace switcher, disk usage, and keyboard layout indicator. The bar appears at the top of your screen and works on most common setups without any changes.
+  </Step>
+</Steps>
+
+## NetBSD
+
+On NetBSD, oatbar is available from the official package repositories. Install it with:
+
+```bash
+pkgin install oatbar
+```
+
+## Config file location
+
+Oatbar reads its configuration from:
+
+```
+~/.config/oatbar/config.toml
+```
+
+If the file does not exist when oatbar starts, it copies the built-in default config to that path automatically. You can then edit the file and restart oatbar to apply your changes.
+
+<Note>
+  Oatbar does not hot-reload the config file. After editing `~/.config/oatbar/config.toml`, restart oatbar or run `oatctl restart` to apply changes.
+</Note>
+
+## Next steps
+
+Once oatbar is running, head to the quickstart to add your first custom blocks.
+
+<CardGroup cols={2}>
+  <Card title="Build your first bar" icon="sliders" href="/quickstart">
+    Add a clock block, workspace switcher, and learn how to inspect live variables.
+  </Card>
+  <Card title="Configuration concepts" icon="book" href="/configuration/concepts">
+    Understand how bars, commands, and blocks fit together.
+  </Card>
+</CardGroup>

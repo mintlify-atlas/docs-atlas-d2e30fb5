@@ -1,0 +1,233 @@
+---
+title: "Appearance Recipes: Separators, Themes, Popups"
+description: "Style your oatbar with separators, rounded corners, Pango markup, icon fonts, popup bars, and conditional block visibility."
+---
+
+oatbar expresses virtually every visual element — separators, endcaps, gaps, icons — as ordinary blocks. This design means you have the same full block API available for styling as you do for data. The recipes below cover the most common patterns.
+
+## Separators
+
+### Simple separator
+
+A separator is a text block placed between other blocks in your layout array. Mark it with `separator_type = "gap"` so oatbar collapses it automatically when neighbouring blocks are hidden:
+
+```toml
+[[bar]]
+blocks_left=["foo", "S", "bar", "S", "baz"]
+
+[[block]]
+name="S"
+type = 'text'
+separator_type = 'gap'
+value = '|'
+foreground = "#53e2ae"
+```
+
+### Empty space and rounded corners
+
+By default oatbar fills the full screen width with a solid bar. To create floating pill-shaped layouts:
+
+1. Make the `[[bar]]` background fully transparent and add `margin`.
+2. Set the block background in `[[default_block]]`.
+3. Use left (`L`) and right (`R`) endcap blocks with `separator_radius`.
+
+```toml
+[[bar]]
+blocks_right=["L", "layout", "S", "clock", "R"]
+# top may need a value or must be zero depending on your WM.
+margin={left=8, right=8, top=0, bottom=8}
+# Alpha channel is zero so the bar is transparent between blocks.
+background="#00000000"
+
+[[default_block]]
+# The actual block color.
+background="#191919e6"
+
+[[block]]
+name='L'
+type = 'text'
+separator_type = 'left'
+separator_radius = 8.0
+
+[[block]]
+name='R'
+type = 'text'
+separator_type = 'right'
+separator_radius = 8.0
+```
+
+### Border lines
+
+Add accent lines above, below, or on the edges of your blocks:
+
+```toml
+# Apply globally or per individual [[block]].
+[[default_block]]
+edgeline_color = "#53e2ae"
+overline_color = "#53e2ae"
+underline_color = "#53e2ae"
+
+# edgeline applies to blocks with separator_type = 'left' or 'right'.
+[[block]]
+name='L'
+type = 'text'
+separator_type = 'left'
+separator_radius = 8.0
+
+[[block]]
+name='R'
+type = 'text'
+separator_type = 'right'
+separator_radius = 8.0
+```
+
+### Partial bar and subpanes
+
+Split a bar into disconnected pill-shaped subpanes by chaining `R`, `E`, and `L` blocks. The `E` block is a transparent gap that visually separates the sections:
+
+```toml
+[[bar]]
+blocks_left=["L", "workspace", "R", "E", "L", "active_window", "R"]
+
+[[block]]
+name="E"
+type = 'text'
+separator_type = 'gap'
+value = ' '
+background = "#00000000"
+# If you set these in [[default_block]], reset them here.
+edgeline_color = ""
+overline_color = ""
+underline_color = ""
+```
+
+<Note>
+  Setting `separator_type` correctly on all separator and endcap blocks enables automatic collapsing: if every real block inside a subpane is hidden via `show_if_matches`, the entire subpane disappears including its `L`, `E`, and `R` framing blocks.
+</Note>
+
+## Blocks
+
+### Pango markup
+
+oatbar uses [Pango Markup](https://docs.gtk.org/Pango/pango_markup.html) as its primary formatting system. Commands can also emit Pango markup to control block appearance:
+
+```toml
+[[block]]
+name='pango'
+type = 'text'
+value = "<span text_transform='capitalize' color='yellow'>h<i>ell</i>o</span> <span color='lawngreen'>World</span>"
+```
+
+Discover font names available on your system with:
+
+```bash
+fc-list
+```
+
+### Icon fonts
+
+Use icon fonts such as [Font Awesome](https://fontawesome.com/), [Nerd Fonts](https://www.nerdfonts.com/), or [IcoMoon](https://icomoon.io/) inside Pango `<span>` tags. Defining icon style as a reusable `[[var]]` keeps blocks clean:
+
+```toml
+[[block]]
+name='icon_example'
+type = 'text'
+value = "<span ${green_icon}></span>  Symbolico - I'm free"
+
+[[var]]
+name="green_icon"
+value="font='Font Awesome 6 Free 13' foreground='#53e2ae'"
+```
+
+Some icon fonts use ligatures — they replace words with glyphs:
+
+```toml
+value = "<span ${green_icon}>music</span>  Symbolico - I'm free"
+```
+
+If an icon does not align vertically with text, adjust its font size or use the Pango `rise` attribute.
+
+### Conditional visibility
+
+`show_if_matches` accepts a list of `[variable, regex]` pairs. All pairs must match for the block to appear. This is useful for hiding blocks when their data source is empty:
+
+```toml
+[[block]]
+value = '${desktop:window_title.value}'
+show_if_matches = [['${desktop:window_title.value}', '.+']]
+```
+
+Common regex patterns:
+
+| Regex | Meaning |
+|-------|---------|
+| `foo` | Contains `foo` |
+| `^foo` | Starts with `foo` |
+| `foo$` | Ends with `foo` |
+| `^foo$` | Exactly `foo` |
+| `^$` | Empty string |
+| `.+` | Non-empty string |
+| `(foo\|bar\|baz)` | Contains one of those words |
+| `^(foo\|bar\|baz)$` | Exactly one of those words |
+
+Variables set via `oatctl var set` work in `show_if_matches` too, enabling fully programmatic visibility control. See the [Advanced](/cookbook/advanced) page for examples.
+
+## Popup bars
+
+A bar can be hidden by default and revealed only when certain conditions are met.
+
+### Always-popup bar
+
+```toml
+[[bar]]
+popup=true
+```
+
+Popup bars appear on top of windows instead of reserving dedicated screen space.
+
+### Popup at screen edge
+
+Show the bar when the cursor approaches the screen edge where the bar is located:
+
+```toml
+[[bar]]
+popup=true
+popup_at_edge=true
+```
+
+### Temporary popup on block change
+
+Make the bar (or part of it) flash temporarily whenever a block property changes:
+
+```toml
+[[bar]]
+popup="bar"
+# popup="partial_bar"
+# popup="block"
+```
+
+Limit the trigger to a specific variable instead of any change:
+
+```toml
+[[bar]]
+popup_value="${foo}"
+```
+
+### Layout switcher popup
+
+A centered popup that appears only when you change keyboard layout, then disappears automatically:
+
+```toml
+[[bar]]
+blocks_center=["L", "layout_enum_center", "R"]
+background="#00000000"
+popup=true
+position="center"
+
+[[block]]
+name = 'layout_enum_center'
+type = 'enum'
+active = '${keyboard:layout.active}'
+variants = '${keyboard:layout.variants}'
+popup = "block"
+```

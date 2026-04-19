@@ -1,0 +1,536 @@
+---
+title: "Block Types and Display Properties"
+description: "Full reference for oatbar's text, number, enum, and image block types, covering shared display props, event handlers, separators, popups, and inheritance."
+---
+
+Blocks are the visual widgets displayed inside a bar. Oatbar provides four block types — `text`, `number`, `enum`, and `image` — each suited to different kinds of data. All blocks share a large set of common properties for styling, visibility, and event handling, with each type adding its own specialized fields on top.
+
+## Block types overview
+
+<Columns cols={2}>
+  <Card title="text" icon="type">
+    Displays a string, supports Pango markup and icon fonts. Also used to create separator shapes between groups of blocks.
+  </Card>
+  <Card title="number" icon="chart-bar">
+    Understands numeric data. Can display as text with unit conversions, or as a progress bar with configurable fill characters and color ramps.
+  </Card>
+  <Card title="enum" icon="list">
+    Renders multiple variants as child blocks, highlighting exactly one as active. Ideal for workspace lists and keyboard layout switchers.
+  </Card>
+  <Card title="image" icon="image">
+    Loads and displays an image file. Supports BMP, ICO, JPEG, PNG, SVG, and WEBP. Can reload dynamically when an `updater_value` changes.
+  </Card>
+</Columns>
+
+## Shared properties
+
+All block types support the following properties.
+
+### Identity and content
+
+<ParamField path="name" type="string" required>
+  Unique identifier for the block. Referenced by `blocks_left`, `blocks_center`, and `blocks_right` in `[[bar]]`.
+</ParamField>
+
+<ParamField path="type" type="string" default="text">
+  Block type: `text`, `number`, `enum`, or `image`.
+</ParamField>
+
+<ParamField path="inherit" type="string">
+  Name of a `[[default_block]]` to inherit properties from. See [configuration inheritance](#configuration-inheritance).
+</ParamField>
+
+<ParamField path="value" type="string" default='""'>
+  The content to display. Supports `${command:variable}` interpolation. For image blocks, this is the path to the image file.
+</ParamField>
+
+<ParamField path="replace" type="array" default="[]">
+  List of `[regex, replacement]` pairs applied to `value` before display. Capture groups are supported (e.g. `"$1"`).
+</ParamField>
+
+<ParamField path="replace_first_match" type="bool" default="false">
+  When `true`, stops applying `replace` rules after the first regex that matches.
+</ParamField>
+
+<ParamField path="output_format" type="string" default='"${value}"'>
+  A format string applied to the processed value before rendering. Use `${value}` as a placeholder for the current value (e.g. `"CPU: ${value}%"`).
+</ParamField>
+
+### Typography and markup
+
+<ParamField path="pango_markup" type="bool" default="true">
+  Enables [Pango markup](https://docs.gtk.org/Pango/pango_markup.html) parsing, allowing `<span>`, `<b>`, `<i>`, and other inline formatting tags.
+</ParamField>
+
+<ParamField path="font" type="string" default='"monospace 12"'>
+  Font definition in Pango format (e.g. `"Noto Sans 11"`, `"Font Awesome 6 Free 14"`).
+</ParamField>
+
+### Colors
+
+<ParamField path="foreground" type="color" default='"#dddddd"'>
+  Text color. Accepts `#RRGGBB` or `#RRGGBBAA`.
+</ParamField>
+
+<ParamField path="background" type="color" default='"#191919"'>
+  Background color. Accepts `#RRGGBB` or `#RRGGBBAA`. Use `#00000000` for fully transparent.
+</ParamField>
+
+<ParamField path="overline_color" type="color">
+  Color of the top border line. Empty string disables the line.
+</ParamField>
+
+<ParamField path="underline_color" type="color">
+  Color of the bottom border line. Empty string disables the line.
+</ParamField>
+
+<ParamField path="edgeline_color" type="color">
+  Color of the left and right border lines.
+</ParamField>
+
+<ParamField path="line_width" type="float" default="1.1">
+  Width in pixels of all border lines.
+</ParamField>
+
+### Hover state
+
+All color and line properties have a `hover_` counterpart that activates when the mouse hovers over the block. If a hover property is not set, it falls back to the block's regular property, then to the default block's hover property.
+
+| Hover property | Mirrors |
+|---|---|
+| `hover_foreground` | `foreground` |
+| `hover_background` | `background` |
+| `hover_overline_color` | `overline_color` |
+| `hover_underline_color` | `underline_color` |
+| `hover_edgeline_color` | `edgeline_color` |
+| `hover_line_width` | `line_width` |
+
+### Spacing
+
+<ParamField path="margin" type="float" default="0.0">
+  Space outside the block boundary (between this block and adjacent blocks).
+</ParamField>
+
+<ParamField path="padding" type="float" default="8.0">
+  Space inside the block boundary (between the block edge and the content).
+</ParamField>
+
+### Visibility
+
+<ParamField path="show_if_matches" type="array" default="[]">
+  List of `[expression, regex]` pairs. The block is visible only when **all** pairs match. The expression supports variable interpolation.
+
+  ```toml
+  show_if_matches = [["${clock:value}", ".+"]]
+  ```
+</ParamField>
+
+### Popup
+
+<ParamField path="popup" type="string">
+  What becomes visible when this block's popup triggers. Values: `block`, `partial_bar`, `bar`. See [popup behavior](#popup-behavior).
+</ParamField>
+
+<ParamField path="popup_value" type="string">
+  A variable expression that triggers the popup only when its value **changes**. Without this, the popup triggers on every block update.
+</ParamField>
+
+## Shared example
+
+```toml
+[[block]]
+name = "clock"
+type = "text"
+value = "<span weight='bold'>${clock:value}</span>"
+background = "#1e1e2e"
+foreground = "#cdd6f4"
+padding = 8
+margin = 4
+line_width = 2.0
+underline_color = "#fab387"
+on_mouse_left = "gnome-calendar"
+show_if_matches = [["${clock:value}", ".+"]]
+```
+
+## Block types in detail
+
+<Tabs>
+  <Tab title="Text">
+    Text blocks display a string value with full Pango markup support. They are also used to create **separator shapes** that visually group adjacent blocks into partial bars.
+
+    ```toml
+    [[block]]
+    name = "window_title"
+    type = "text"
+    value = "${desktop:window_title.value|def:(no window)|max:80}"
+    ```
+
+    ### Separator properties
+
+    <ParamField path="separator_type" type="string">
+      Shape hint for the separator. Accepted values: `left`, `right`, `gap`.
+      - `left` — a left-pointing cap (start of a group)
+      - `right` — a right-pointing cap (end of a group)
+      - `gap` — a simple gap or divider between groups
+    </ParamField>
+
+    <ParamField path="separator_radius" type="float" default="0.0">
+      Rounding radius for the separator shape in pixels.
+    </ParamField>
+
+    ### Separator example
+
+    This creates a rounded pill-shaped partial bar around a group of blocks:
+
+    ```toml
+    [[bar]]
+    blocks_right = ["L", "clock", "R"]
+
+    [[block]]
+    name = "L"
+    type = "text"
+    separator_type = "left"
+    separator_radius = 8.0
+
+    [[block]]
+    name = "clock"
+    type = "text"
+    value = "${clock:value}"
+    popup = "partial_bar"
+
+    [[block]]
+    name = "R"
+    type = "text"
+    separator_type = "right"
+    separator_radius = 8.0
+    ```
+  </Tab>
+  <Tab title="Number">
+    Number blocks understand numeric data and add unit conversion, color ramps, and progress bar display on top of the common properties.
+
+    ### Number-specific properties
+
+    <ParamField path="number_type" type="string" default='"number"'>
+      How the input value is parsed.
+      - `number` — a plain float (e.g. `42.5`)
+      - `percent` — strips trailing `%` before parsing (e.g. `75%` → `75`)
+      - `bytes` — parses byte unit suffixes (e.g. `1.2 GB`, `512 KiB`)
+    </ParamField>
+
+    <ParamField path="min_value" type="string" default='"0"'>
+      Minimum value for progress bar scaling. Supports variable interpolation.
+    </ParamField>
+
+    <ParamField path="max_value" type="string">
+      Maximum value for progress bar scaling. Supports variable interpolation. When empty, the bar is not bounded.
+    </ParamField>
+
+    <ParamField path="number_display" type="string" default='"text"'>
+      Display mode: `text` or `progress_bar`.
+    </ParamField>
+
+    <ParamField path="ramp" type="array" default="[]">
+      A sorted list of `[threshold, format_string]` pairs. Oatbar wraps the value in the format string from the first threshold that the value exceeds. Supports Pango markup.
+
+      ```toml
+      ramp = [
+        ["80%", "<span foreground='yellow'>${value}</span>"],
+        ["90%", "<span foreground='red'>${value}</span>"],
+      ]
+      ```
+    </ParamField>
+
+    ### Progress bar properties
+
+    When `number_display = "progress_bar"`:
+
+    <ParamField path="progress_bar_size" type="int" default="10">
+      Number of character cells the progress bar occupies.
+    </ParamField>
+
+    <ParamField path="fill" type="string | array" default='"━"'>
+      Character(s) for the filled portion. Can be a single string or a ramp list `[[threshold, char], ...]` to change the fill character by value.
+    </ParamField>
+
+    <ParamField path="indicator" type="string | array" default='"+"'>
+      Character placed at the current position boundary.
+    </ParamField>
+
+    <ParamField path="empty" type="string | array" default='" "'>
+      Character(s) for the unfilled portion.
+    </ParamField>
+
+    ### Number examples
+
+    ```toml
+    # CPU as text with a color ramp
+    [[block]]
+    name = "cpu"
+    type = "number"
+    value = "${cpu:value}"
+    number_type = "percent"
+    number_display = "text"
+    output_format = "CPU ${value}%"
+    ramp = [
+      ["80%", "<span foreground='yellow'>CPU ${value}%</span>"],
+      ["95%", "<span foreground='red'>CPU ${value}%</span>"],
+    ]
+
+    # Memory as a progress bar
+    [[block]]
+    name = "mem"
+    type = "number"
+    value = "${memory:used}"
+    number_type = "bytes"
+    max_value = "${memory:total}"
+    number_display = "progress_bar"
+    progress_bar_size = 10
+    fill = "━"
+    indicator = "╸"
+    empty = " "
+    output_format = "MEM ${value}"
+    ```
+  </Tab>
+  <Tab title="Enum">
+    Enum blocks render a list of variants as individual child blocks, highlighting one as active. This is ideal for workspace switchers, keyboard layout indicators, or any data that has a set of known states.
+
+    ### Enum-specific properties
+
+    <ParamField path="variants" type="string" required>
+      A comma-separated string of variant labels. Supports variable interpolation.
+
+      ```toml
+      variants = "${desktop:workspace.variants}"
+      ```
+    </ParamField>
+
+    <ParamField path="active" type="string" required>
+      The zero-based index of the currently active variant. Supports variable interpolation.
+
+      ```toml
+      active = "${desktop:workspace.active}"
+      ```
+    </ParamField>
+
+    <ParamField path="enum_separator" type="string" default='","'>
+      The delimiter used to split the `variants` string into individual items.
+    </ParamField>
+
+    ### Active variant styling
+
+    Almost every display property has an `active_` counterpart that applies only to the active variant item. These cascade: if `active_background` is not set, it falls back to `background`.
+
+    | Active property | Description |
+    |---|---|
+    | `active_font` | Font for the active item |
+    | `active_background` | Background for the active item |
+    | `active_foreground` | Foreground for the active item |
+    | `active_line_width` | Border line width for the active item |
+    | `active_overline_color` | Top border color for the active item |
+    | `active_underline_color` | Bottom border color for the active item |
+    | `active_edgeline_color` | Side border color for the active item |
+    | `active_margin` | Margin for the active item |
+    | `active_padding` | Padding for the active item |
+    | `active_output_format` | Format string for the active item |
+    | `active_pango_markup` | Pango markup toggle for the active item |
+
+    All `hover_` properties also have `active_hover_` counterparts.
+
+    ### Enum example
+
+    ```toml
+    [[command]]
+    name = "desktop"
+    command = "oatbar-desktop"
+
+    [[block]]
+    name = "workspace"
+    type = "enum"
+    variants = "${desktop:workspace.variants}"
+    active = "${desktop:workspace.active}"
+    background = "#313244"
+    foreground = "#cdd6f4"
+    active_background = "#cba6f7"
+    active_foreground = "#1e1e2e"
+    padding = 6
+    on_mouse_left = "oatctl poke desktop"
+    ```
+
+    <Note>
+    The `BLOCK_INDEX` environment variable is set to the zero-based index of the variant that was clicked when an `on_mouse_left` (or other event) command runs. Use this to implement workspace switching.
+    </Note>
+
+    ```toml
+    # Keyboard layout switcher
+    [[block]]
+    name = "keyboard"
+    type = "enum"
+    variants = "${keyboard:layout.variants}"
+    active = "${keyboard:layout.active}"
+    enum_separator = ","
+    active_underline_color = "#fab387"
+    on_mouse_left = "setxkbmap $(echo 'ua se us' | tr ' ' '\n' | sed -n \"$((BLOCK_INDEX+1))p\")"
+    ```
+  </Tab>
+  <Tab title="Image">
+    Image blocks display a static or dynamically updated image file. The `value` property is the path to the image file. Supported formats: BMP, ICO, JPEG, PNG, SVG, WEBP.
+
+    ### Image-specific properties
+
+    <ParamField path="value" type="string">
+      Path to the image file to display. Supports variable interpolation, so a command can provide the filename dynamically.
+    </ParamField>
+
+    <ParamField path="max_image_height" type="int">
+      Maximum height of the displayed image in pixels. Oatbar scales the image down if it exceeds this height. Without this property, the image scales to the bar height.
+    </ParamField>
+
+    <ParamField path="updater_value" type="string">
+      A variable expression that disables image caching when its value changes. Use this when a command regenerates an image under the same filename — changing `updater_value` forces a reload from disk.
+    </ParamField>
+
+    <ParamField path="pixmap" type="string">
+      An X11 pixmap name to display instead of a file.
+    </ParamField>
+
+    <ParamField path="icon_name" type="string">
+      A freedesktop icon name (e.g. `"network-wireless"`) to look up from the system icon theme.
+    </ParamField>
+
+    ### Image examples
+
+    ```toml
+    # Static image
+    [[block]]
+    name = "logo"
+    type = "image"
+    value = "/home/user/.config/oatbar/logo.png"
+    max_image_height = 20
+
+    # Dynamically updated image (command writes a new image to the same path)
+    [[command]]
+    name = "weather_icon"
+    command = "/usr/local/bin/fetch-weather-icon.sh"
+    interval = 300
+
+    [[block]]
+    name = "weather"
+    type = "image"
+    value = "/tmp/weather.png"
+    updater_value = "${weather_icon:value}"
+    max_image_height = 24
+    ```
+  </Tab>
+</Tabs>
+
+## Event handlers
+
+All block types support mouse and scroll event handlers. The value is a shell command run when the event occurs.
+
+<ParamField path="on_mouse_left" type="string">
+  Command to run when the user left-clicks the block.
+</ParamField>
+
+<ParamField path="on_mouse_middle" type="string">
+  Command to run when the user middle-clicks the block.
+</ParamField>
+
+<ParamField path="on_mouse_right" type="string">
+  Command to run when the user right-clicks the block.
+</ParamField>
+
+<ParamField path="on_scroll_up" type="string">
+  Command to run when the user scrolls up over the block.
+</ParamField>
+
+<ParamField path="on_scroll_down" type="string">
+  Command to run when the user scrolls down over the block.
+</ParamField>
+
+```toml
+[[block]]
+name = "volume"
+type = "number"
+value = "${audio:volume.value}"
+number_type = "percent"
+on_scroll_up = "pactl set-sink-volume @DEFAULT_SINK@ +5%"
+on_scroll_down = "pactl set-sink-volume @DEFAULT_SINK@ -5%"
+on_mouse_left = "pavucontrol"
+on_mouse_right = "pactl set-sink-mute @DEFAULT_SINK@ toggle"
+```
+
+Variable interpolation is supported inside event handler commands, so you can pass the current block value into the command:
+
+```toml
+on_mouse_left = "xdg-open https://example.com?q=${search:value}"
+```
+
+## Configuration inheritance
+
+Oatbar uses a cascading system to avoid repeating common styles across many blocks.
+
+<Steps>
+  <Step title="Global default">
+    A `[[default_block]]` without a `name` sets the baseline for every block in the config.
+
+    ```toml
+    [[default_block]]
+    background = "#1e1e2e"
+    foreground = "#cdd6f4"
+    padding = 8
+    font = "monospace 12"
+    ```
+  </Step>
+  <Step title="Named default">
+    A `[[default_block]]` with a `name` creates a reusable style that inherits from the global default.
+
+    ```toml
+    [[default_block]]
+    name = "active_style"
+    background = "#cba6f7"
+    foreground = "#1e1e2e"
+    ```
+  </Step>
+  <Step title="Block inherits">
+    A `[[block]]` with `inherit = "style_name"` picks up properties from the named default, which in turn inherits from the global default.
+
+    ```toml
+    [[block]]
+    name = "workspace"
+    type = "text"
+    inherit = "active_style"
+    value = "${desktop:workspace.value}"
+    ```
+
+    Result: `workspace` gets `background = "#cba6f7"` from `active_style`, `font = "monospace 12"` from the global default, and `value` from itself.
+  </Step>
+</Steps>
+
+## Popup behavior
+
+Blocks can trigger visibility changes on themselves, their surrounding group, or the entire bar. This is used to build hidden bars that only appear when important information arrives.
+
+| `popup` value | What becomes visible |
+|---|---|
+| `block` | Only this block |
+| `partial_bar` | The group of blocks between `separator_type = "left"` and `separator_type = "right"` enclosing this block |
+| `bar` | The entire bar (requires `popup = true` on `[[bar]]`) |
+
+The `popup_value` property controls when the popup fires:
+
+- **Without `popup_value`**: fires on every update to the block.
+- **With `popup_value`**: fires only when the referenced variable changes.
+
+```toml
+# Media player — shows partial bar only when the song changes
+[[block]]
+name = "media"
+type = "text"
+value = "${player:title} — ${player:position}"
+popup = "partial_bar"
+popup_value = "${player:title}"
+```
+
+<Tip>
+Always set `popup_value` when the block updates frequently (e.g. every second). Without it, a clock or playback timer would keep the popup visible permanently.
+</Tip>

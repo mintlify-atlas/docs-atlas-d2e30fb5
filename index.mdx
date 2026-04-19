@@ -1,97 +1,102 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "Oatbar: Desktop Status Bar for X11 and Wayland"
+description: "Oatbar is a standalone, highly customizable desktop bar for X11 and Wayland. Connect any script, enable LLM processing, and display rich widgets with minimal config."
 ---
 
-## Setting up
+Oatbar is a standalone desktop status bar that works with virtually any window manager or desktop environment — from i3 and bspwm on X11 to Sway and Hyprland on Wayland. It follows the Unix philosophy: pipe any script's output into the bar and display it as text, progress bars, enum selectors, or images. No plugin ecosystem to manage, no proprietary scripting language to learn.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Oatbar via Cargo or your system package manager on Arch, Ubuntu, or NetBSD.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Build your first bar with a clock and workspace switcher in under five minutes.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Configuration Guide" icon="sliders" href="/configuration/concepts">
+    Understand bars, blocks, commands, and variables — the four building blocks of every config.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Cookbook" icon="book-open" href="/cookbook/data">
+    Copy-paste recipes for system stats, media controls, LLM integration, and more.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Why Oatbar?
 
-Everything you need to create world-class documentation.
+Oatbar extends the i3bar JSON protocol idea much further. Instead of being locked into built-in plugins, you connect any program — a shell script, a Python tool, a Rust binary — and its output becomes data for your bar widgets.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={2}>
+  <Card title="X11 and Wayland" icon="display">
+    Native support for both display servers. First-class Sway and Hyprland integration included.
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Unix-way data pipeline" icon="pipe-section">
+    Any program that writes to stdout can feed your bar. Reuse community scripts from polybar, i3blocks, conky, and more.
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="LLM integration" icon="brain">
+    `oatbar-llm` sends script output to Gemini, ChatGPT, Anthropic, Ollama, and others for AI-powered bar content.
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
+  <Card title="AI assistant config via MCP" icon="robot">
+    `oatbar-mcp` exposes your bar's live state to AI assistants, letting them read variables, edit config, and restart oatbar.
   </Card>
-</Columns>
+  <Card title="System tray support" icon="grid-2">
+    Full SNI protocol system tray via `oatbar-sni` — display app tray icons alongside your bar widgets.
+  </Card>
+  <Card title="Rich widget types" icon="chart-bar">
+    Text, enum selectors, number/progress bars, and image blocks — all driven by your own data sources.
+  </Card>
+</CardGroup>
 
-## Need inspiration?
+## Get started in minutes
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Install Oatbar">
+    Install dependencies and run `cargo install oatbar` to get the latest release.
+  </Step>
+  <Step title="Launch the bar">
+    Run `oatbar` — it creates a default config at `~/.config/oatbar/config.toml` automatically.
+  </Step>
+  <Step title="Connect your data">
+    Add a `[[command]]` entry pointing to any script, then reference its output with `${name:value}` in a `[[block]]`.
+  </Step>
+  <Step title="Customize appearance">
+    Adjust colors, fonts, padding, separators, and hover states using the block display properties.
+  </Step>
+</Steps>
+
+## Example: clock and workspace
+
+```toml config.toml
+[[bar]]
+height = 32
+blocks_left = ["workspace"]
+blocks_right = ["clock"]
+
+[[command]]
+name = "clock"
+command = "date '+%a %b %e %H:%M:%S'"
+interval = 1
+
+[[command]]
+name = "desktop"
+command = "oatbar-desktop"
+
+[[block]]
+name = "workspace"
+type = "enum"
+active = "${desktop:workspace.active}"
+variants = "${desktop:workspace.variants}"
+on_mouse_left = "oatbar-desktop $BLOCK_INDEX"
+
+[[block]]
+name = "clock"
+type = "text"
+value = "${clock:value}"
+```
+
+<CardGroup cols={2}>
+  <Card title="All cookbook recipes" icon="utensils" href="/cookbook/data">
+    System stats, keyboard layout, battery, network, media — ready-to-use examples.
+  </Card>
+  <Card title="Full reference" icon="code" href="/reference/binaries">
+    Every binary, every config option, and every flag documented in one place.
+  </Card>
+</CardGroup>

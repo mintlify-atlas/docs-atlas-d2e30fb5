@@ -1,0 +1,197 @@
+---
+title: "How Oatbar Config Works: Bars, Blocks, Commands"
+description: "Learn the four core concepts of oatbar config — bars, blocks, commands, and variables — and how they connect to display live data on your status bar."
+---
+
+Oatbar configuration is built around four concepts that work together: a **Bar** creates the window on screen, **Blocks** are the widgets inside it, **Commands** run external programs to fetch data, and **Variables** carry that data from commands into blocks. Every `~/.config/oatbar/config.toml` file is a composition of these four building blocks.
+
+## The four core concepts
+
+<Columns cols={2}>
+  <Card title="Bar" icon="rectangle-wide" href="/configuration/bar">
+    The top-level panel window. Controls position, height, monitor, and which blocks appear on the left, center, and right.
+  </Card>
+  <Card title="Block" icon="square" href="/configuration/block">
+    A visual widget — text, number graph, enum switcher, or image — displayed inside a bar.
+  </Card>
+  <Card title="Command" icon="terminal" href="/configuration/command">
+    An external program run by oatbar on a schedule. Its output is parsed and stored as variables.
+  </Card>
+  <Card title="Variable" icon="variable" href="/configuration/variable">
+    A named data value. Commands produce variables automatically; you can also declare standalone `[[var]]` sections.
+  </Card>
+</Columns>
+
+## Data flow
+
+Data moves in one direction through the pipeline:
+
+```
+Command (runs shell program)
+  → Variable (stores parsed output)
+    → Block (renders variable value)
+      → Bar (displays block in panel)
+```
+
+Step by step:
+
+<Steps>
+  <Step title="Command runs">
+    Oatbar executes a shell command (e.g. `date +%H:%M`) on a timer.
+  </Step>
+  <Step title="Output becomes a variable">
+    The output is parsed and stored as a variable such as `${clock:value}`.
+  </Step>
+  <Step title="Block reads the variable">
+    A block's `value` property references the variable: `value="Time: ${clock:value}"`.
+  </Step>
+  <Step title="Bar renders the block">
+    The bar re-renders the block whenever the variable changes.
+  </Step>
+</Steps>
+
+## Variable interpolation syntax
+
+Most string properties in blocks support `${...}` interpolation. Oatbar substitutes the expression with the live value at render time.
+
+| Syntax | Example | Description |
+|---|---|---|
+| Basic | `${clock:value}` | Value from the `clock` command's `value` variable |
+| With property | `${desktop:workspace.active}` | Sub-property of an i3bar data stream |
+| With instance | `${net:eth0.speed}` | Variable scoped to a specific instance |
+| With filter | `${title\|max:80}` | Apply a filter to the variable value |
+
+### Available filters
+
+| Filter | Example | Description |
+|---|---|---|
+| `def` | `${title\|def:(none)}` | Default value when the variable is empty |
+| `max` | `${title\|max:100}` | Truncate to length with ellipsis |
+| `align` | `${cpu\|align:>3}` | Align text to a fixed-width field |
+
+The `align` filter syntax is `align:[filler][direction][width]`:
+- Direction: `<` left, `^` center, `>` right
+- Filler defaults to space
+- Example: `align:->10` right-aligns with `-` padding to width 10
+
+Filters can be chained: `${desktop:window_title.value|def:(no window)|max:100}`.
+
+## Configuration inheritance with `[[default_block]]`
+
+To avoid repeating common styling across many blocks, oatbar supports a cascading inheritance model:
+
+1. A `[[default_block]]` without a `name` applies to **all** blocks as a global baseline.
+2. A `[[default_block]]` with a `name` inherits from the global default and defines a named style.
+3. A `[[block]]` with `inherit = "style_name"` picks up properties from that named default.
+
+```toml
+# Global default — applies to every block
+[[default_block]]
+background = "#1e1e2e"
+foreground = "#cdd6f4"
+padding = 8
+font = "monospace 12"
+
+# Named default for active/highlighted blocks
+[[default_block]]
+name = "active_style"
+background = "#fab387"
+foreground = "#1e1e2e"
+
+# This block inherits from "active_style"
+[[block]]
+name = "workspace"
+type = "text"
+inherit = "active_style"
+value = "${desktop:workspace.value}"
+```
+
+## Config file location
+
+Oatbar reads its configuration from:
+
+```
+~/.config/oatbar/config.toml
+```
+
+If the file does not exist on first launch, oatbar writes a default configuration to that path automatically.
+
+<Note>
+A legacy path `~/.config/oatbar.toml` is also supported but deprecated. Move your config to the standard path when possible.
+</Note>
+
+## Complete example
+
+The following snippet shows all four concepts working together — a command feeds a clock variable into a text block displayed on a bar:
+
+```toml
+# 1. Command: runs `date` every 60 seconds
+[[command]]
+name = "clock"
+command = "date +%H:%M"
+interval = 60
+
+# 2. (Variables are created automatically by the command above)
+#    ${clock:value} holds the current time string.
+
+# 3. Block: displays the time from the variable
+[[block]]
+name = "clock_display"
+type = "text"
+value = " ${clock:value}"
+foreground = "#cdd6f4"
+underline_color = "#fab387"
+
+# 4. Bar: positions the block on screen
+[[bar]]
+height = 32
+position = "top"
+monitor = "eDP-1"
+background = "#1e1e2e"
+blocks_right = ["clock_display"]
+```
+
+## Debugging with `oatctl`
+
+Use `oatctl` to inspect the live state of all variables while oatbar is running:
+
+```bash
+# List all active variables and their current values
+oatctl var ls
+```
+
+Example output:
+
+```
+clock:value=14:32
+desktop:window_title.value=Alacritty
+desktop:workspace.active=0
+desktop:workspace.value=1
+desktop:workspace.variants=1,2,3
+```
+
+```bash
+# See all available oatctl commands
+oatctl --help
+```
+
+<Tip>
+Run `oatctl var ls` immediately after adding a new `[[command]]` to verify that the expected variables are being produced before wiring them into blocks.
+</Tip>
+
+## Explore each concept
+
+<Columns cols={2}>
+  <Card title="Bar reference" icon="rectangle-wide" href="/configuration/bar">
+    Height, position, monitor selection, block layout, popup behavior, and conditional visibility.
+  </Card>
+  <Card title="Block types reference" icon="square" href="/configuration/block">
+    Text, number, enum, and image blocks with all display and event properties.
+  </Card>
+  <Card title="Command reference" icon="terminal" href="/configuration/command">
+    Scheduling commands, output formats, multi-line output, and shell compatibility.
+  </Card>
+  <Card title="Variables reference" icon="variable" href="/configuration/variable">
+    Standalone variables, filters, switch-case logic, and `oatctl` usage.
+  </Card>
+</Columns>

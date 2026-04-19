@@ -1,0 +1,174 @@
+---
+title: "System Tray Setup with oatbar-sni"
+description: "Add system tray icons to oatbar using the StatusNotifierItem protocol, with full control over placement, styling, and click actions."
+---
+
+oatbar supports modern system trays via the **[Status Notifier Item (SNI)](https://www.freedesktop.org/wiki/Specifications/StatusNotifierItem/)** protocol, which works on both X11 and Wayland. Unlike traditional bars, oatbar has no hardcoded "tray area" — each tray application is exposed as a set of ordinary variables that you bind to regular blocks. This gives you full control over placement, appearance, and interaction.
+
+<Note>
+  oatbar does not support the legacy X11 `xembed` tray protocol. If you use applications that rely on `xembed`, run the third-party `xembedsniproxy` daemon to bridge them to SNI.
+</Note>
+
+## Setup
+
+<Steps>
+  <Step title="Enable the SNI server">
+    Add the `oatbar-sni` command to your `~/.config/oatbar/config.toml`:
+
+    ```toml
+    [[command]]
+    name="sni"
+    command="oatbar-sni"
+    ```
+  </Step>
+
+  <Step title="Discover tray app identifiers">
+    Launch the application you want to add to your tray (e.g., `vlc`), then query active variables:
+
+    ```bash
+    oatctl var ls | grep sni | grep visible
+    ```
+
+    Example output:
+
+    ```text
+    sni.vlc.visible
+    sni.Pidgin.visible
+    sni.chrome_status_icon_1.visible
+    sni.nm-tray.visible
+    ```
+
+    The string after `sni.` is the app identifier. Note that some apps like Chrome use dynamic identifiers such as `chrome_status_icon_1`.
+  </Step>
+
+  <Step title="Add a tray block">
+    Create an `image` block that binds to the app's pixmap variable and forwards all mouse clicks to `oatbar-sni activate`:
+
+    ```toml
+    [[block]]
+    name="tray_vlc"
+    type="image"
+    pixmap="${sni:sni.vlc.pixmap}"
+    show_if_matches=[['${sni:sni.vlc.visible}', '1']]
+    max_image_height=20
+    on_mouse_left="oatbar-sni activate ${sni:sni.vlc.dbus} left $ABS_X $ABS_Y"
+    on_mouse_middle="oatbar-sni activate ${sni:sni.vlc.dbus} middle $ABS_X $ABS_Y"
+    on_mouse_right="oatbar-sni activate ${sni:sni.vlc.dbus} right $ABS_X $ABS_Y"
+    ```
+
+    Then include the block in your bar layout:
+
+    ```toml
+    [[bar]]
+    blocks_right=["L", "tray_vlc", "clock_pill", "R"]
+    ```
+
+    Repeat for each tray application, replacing the identifier from step 2.
+  </Step>
+</Steps>
+
+## Recipes
+
+Since tray blocks are regular oatbar blocks, any property can be omitted, overridden, or replaced.
+
+<AccordionGroup>
+  <Accordion title="Replace tray icon with custom text">
+    Use `type="text"` and ignore the pixmap. Only the `visible` variable and click handlers reference SNI:
+
+    ```toml
+    [[block]]
+    name="tray_vlc"
+    type="text"
+    value="<span foreground='#89b4fa'>🎵 VLC</span>"
+    show_if_matches=[['${sni:sni.vlc.visible}', '1']]
+    on_mouse_left="oatbar-sni activate ${sni:sni.vlc.dbus} left $ABS_X $ABS_Y"
+    on_mouse_right="oatbar-sni activate ${sni:sni.vlc.dbus} right $ABS_X $ABS_Y"
+    ```
+  </Accordion>
+
+  <Accordion title="Replace tray icon with a custom image">
+    Use a static image file instead of the app-provided pixmap:
+
+    ```toml
+    [[block]]
+    name="tray_discord"
+    type="image"
+    value="/home/user/.config/oatbar/icons/discord.png"
+    show_if_matches=[['${sni:sni.chrome_status_icon_1.visible}', '1']]
+    max_image_height=20
+    on_mouse_left="oatbar-sni activate ${sni:sni.chrome_status_icon_1.dbus} left $ABS_X $ABS_Y"
+    ```
+  </Accordion>
+
+  <Accordion title="Split trays across monitors or bars">
+    Place specific trays on different bars or monitors. Each tray block is independent:
+
+    ```toml
+    # Primary monitor bar
+    [[bar]]
+    monitor="eDP-1"
+    blocks_right=["L", "tray_vlc", "tray_pidgin", "clock_pill", "R"]
+
+    # External monitor bar — only show network manager
+    [[bar]]
+    monitor="HDMI-A-1"
+    blocks_right=["L", "tray_nm", "clock_pill", "R"]
+    ```
+  </Accordion>
+
+  <Accordion title="Customizing context menus">
+    oatbar renders DBus context menus using **rofi** by default, letting you search and filter through menu items with your keyboard. Override this via `~/.config/oatbar/sni.toml`:
+
+    <Tabs>
+      <Tab title="Wayland (Wofi)">
+        ```toml
+        # ~/.config/oatbar/sni.toml
+        dbusmenu_display_cmd = "wofi --dmenu"
+        ```
+      </Tab>
+      <Tab title="X11 (dmenu)">
+        ```toml
+        # ~/.config/oatbar/sni.toml
+        dbusmenu_display_cmd = "dmenu -l 100"
+        ```
+      </Tab>
+    </Tabs>
+  </Accordion>
+
+  <Accordion title="Dedicated buttons for menu items">
+    Create bar buttons that click specific context menu items directly — no right-click menu needed. This works for apps that export menus over the DBusMenu protocol.
+
+    First, discover available menu item labels:
+
+    ```bash
+    oatbar-sni dbusmenu print $(oatctl var get sni:sni.vlc.dbus)
+    ```
+
+    Then create a button that triggers a specific item by label regex:
+
+    ```toml
+    [[block]]
+    name="vlc_mute"
+    type="text"
+    value="🔇 Mute"
+    show_if_matches=[['${sni:sni.vlc.visible}', '1']]
+    on_mouse_left="oatbar-sni dbusmenu item-click ${sni:sni.vlc.dbus} --regex 'Mute'"
+    ```
+
+    This block appears only while VLC is running and clicks "Mute" in VLC's context menu on left-click, without ever displaying the menu.
+  </Accordion>
+
+  <Accordion title="Keyboard shortcuts for tray menus">
+    Because oatbar exposes variables via `oatctl`, you can bind keyboard shortcuts in your window manager to interact with tray applications without using the mouse:
+
+    ```text
+    # ~/.config/i3/config
+
+    # Press Super+V to display VLC's right-click context menu via rofi
+    bindsym $mod+v exec oatbar-sni activate $(oatctl var get sni:sni.vlc.dbus) right 0 0
+
+    # Press Super+M to directly click "Mute" in VLC's context menu
+    bindsym $mod+m exec oatbar-sni dbusmenu item-click $(oatctl var get sni:sni.vlc.dbus) --regex 'Mute'
+    ```
+  </Accordion>
+</AccordionGroup>

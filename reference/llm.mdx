@@ -1,0 +1,216 @@
+---
+title: "oatbar-llm Configuration Reference"
+description: "Full reference for oatbar-llm: TOML config schema, provider setup, API key files, variable extraction, output modes, and a complete working example."
+---
+
+`oatbar-llm` runs one or more shell commands, feeds their output to a configured LLM provider, and emits the response as i3bar JSON that oatbar reads as a block data source. It supports Google Gemini, OpenAI, Anthropic, Mistral, xAI, and Ollama out of the box.
+
+The binary requires the `llm` Cargo feature (enabled by default). Provider-specific sub-features — `llm-google`, `llm-openai`, `llm-anthropic`, `llm-mistral`, `llm-xai`, `llm-ollama` — are all enabled by default as well.
+
+## Configuration file
+
+`oatbar-llm` reads `~/.config/oatbar/llm.toml` unless you pass `--config <FILE>`. The file has three sections:
+
+| Section | Cardinality | Purpose |
+|---|---|---|
+| `[llm]` | 1 (required) | Provider, model, and global behavior |
+| `[[command]]` | 0 or more | Shell commands whose output is fed to the LLM as context |
+| `[[variable]]` | 0 or more | Questions for the LLM to answer, written to the bar or to files |
+
+## `[llm]` section
+
+<ParamField path="provider" type="string" required>
+  The LLM provider backend. Supported values: `google`, `openai`, `anthropic`, `mistral`, `xai`, `ollama`.
+</ParamField>
+
+<ParamField path="name" type="string" required>
+  Model identifier for the chosen provider (e.g. `gemini-2.5-flash`, `gpt-4o`, `claude-3-5-sonnet-20241022`, `mistral-large-latest`, `grok-2-latest`, `llama3`).
+</ParamField>
+
+<ParamField path="role" type="string">
+  Custom system prompt defining the AI persona. When omitted, a built-in status-bar assistant prompt is used.
+</ParamField>
+
+<ParamField path="temperature" type="float" default="0.6">
+  Sampling temperature. `0.0` is fully deterministic; `1.0` is maximally creative.
+</ParamField>
+
+<ParamField path="max_tokens" type="integer" default="3000">
+  Maximum number of tokens in the LLM response.
+</ParamField>
+
+<ParamField path="url" type="string">
+  Custom API base URL. Required for Ollama (defaults to `http://127.0.0.1:11434` when provider is `ollama`). Also useful for OpenAI-compatible proxies.
+</ParamField>
+
+<ParamField path="retries" type="integer" default="5">
+  Number of retry attempts for failed API calls and empty responses.
+</ParamField>
+
+<ParamField path="back_off" type="duration string" default="1s">
+  Initial back-off duration between retries (e.g. `500ms`, `1s`, `2s`).
+</ParamField>
+
+<ParamField path="max_back_off" type="duration string" default="5s">
+  Maximum back-off duration cap for retries.
+</ParamField>
+
+<ParamField path="knowledge_base" type="path">
+  Absolute path to a text file included verbatim in the prompt as a "Knowledge Base" section. Useful for static preferences or context. Must not use `~`; use the full path.
+</ParamField>
+
+<ParamField path="output_format_prompt" type="string">
+  Custom output format instruction injected into the prompt when `--mode custom` is used. Required in custom mode.
+</ParamField>
+
+<ParamField path="schema_mode" type="string" default="auto">
+  Controls whether a JSON schema is sent to the provider. `auto` sends the schema derived from `[[variable]]` definitions. `off` disables structured output (automatically applied in `debug` mode).
+</ParamField>
+
+<ParamField path="schema" type="string">
+  A raw JSON string to use as the structured output schema instead of the auto-generated one. Takes precedence over variables when set.
+</ParamField>
+
+## `[[command]]` section
+
+Each `[[command]]` block defines a shell command to run before querying the LLM. The output of all commands is embedded in the prompt.
+
+<ParamField path="command" type="string" required>
+  The shell command to execute (run via `sh -c`).
+</ParamField>
+
+<ParamField path="name" type="string">
+  A unique label for this command in the prompt context. Defaults to the `command` string itself.
+</ParamField>
+
+## `[[variable]]` section
+
+Each `[[variable]]` block defines a question for the LLM to answer. In `json` mode, the LLM populates a JSON object whose keys are the variable names; oatbar reads each key as a named block variable.
+
+<ParamField path="name" type="string" required>
+  Variable name (becomes the JSON key and the oatbar variable name suffix).
+</ParamField>
+
+<ParamField path="question" type="string" required>
+  The prompt text asking the LLM to populate this variable.
+</ParamField>
+
+<ParamField path="type" type="string" default="string">
+  Expected data type: `string`, `number`, or `boolean`. Used to generate the JSON schema constraint.
+</ParamField>
+
+<ParamField path="allowed_answers" type="list of strings">
+  Restricts the string response to an explicit enum of values (e.g. `["ok", "warn", "crit"]`).
+</ParamField>
+
+<ParamField path="max_length" type="integer">
+  Maximum character length for string responses.
+</ParamField>
+
+<ParamField path="write_to" type="path">
+  Absolute path where the variable's value is written as a plain text file after each LLM run. Useful for piping LLM output into other tools.
+</ParamField>
+
+## CLI flags
+
+```bash
+oatbar-llm [--config <FILE>] [--mode <MODE>]
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `-c, --config <FILE>` | `~/.config/oatbar/llm.toml` | Path to configuration file |
+| `-m, --mode <MODE>` | `json` | Output mode: `json`, `debug`, or `custom` |
+
+**Output modes:**
+
+- **`json`** — Outputs a one-shot i3bar JSON array. Each `[[variable]]` becomes a named block.
+- **`debug`** — Prints the full prompt and raw LLM response to stdout. No bar output. Useful during setup.
+- **`custom`** — Outputs the raw LLM response text. The `output_format_prompt` field instructs the model on format.
+
+## API key files
+
+API keys are **never** stored in the TOML config. Instead, `oatbar-llm` reads each provider's key from a dedicated file in `~/.config/oatbar/`:
+
+| Provider | Key file |
+|---|---|
+| Google | `~/.config/oatbar/google_api_key` |
+| OpenAI | `~/.config/oatbar/openai_api_key` |
+| Anthropic | `~/.config/oatbar/anthropic_api_key` |
+| Mistral | `~/.config/oatbar/mistral_api_key` |
+| xAI | `~/.config/oatbar/xai_api_key` |
+| Ollama | *(no key required)* |
+
+The file must contain only the API key. Leading and trailing whitespace is trimmed automatically.
+
+```bash
+# Example: store a Google API key
+echo -n "AIza..." > ~/.config/oatbar/google_api_key
+chmod 600 ~/.config/oatbar/google_api_key
+```
+
+<Note>
+Ollama does not require an API key. Set `url` if your Ollama server runs on a non-default port or host.
+</Note>
+
+## Output format
+
+When using `--mode json` (the default), `oatbar-llm` outputs a single i3bar JSON snapshot:
+
+```json
+{"version":1}
+[
+[{"name":"status","full_text":"status: ok","value":"ok"},
+ {"name":"summary","full_text":"summary: All systems nominal","value":"All systems nominal"}]
+]
+```
+
+Each entry's `name` matches the `[[variable]]` `name` field, letting you reference it in block config as `${my_command:status}`.
+
+## Complete example
+
+```toml
+# ~/.config/oatbar/llm.toml
+
+[llm]
+provider = "google"
+name = "gemini-2.5-flash"
+temperature = 0.4
+max_tokens = 512
+retries = 3
+back_off = "500ms"
+
+[[command]]
+name = "disk"
+command = "df -h /"
+
+[[command]]
+name = "load"
+command = "uptime"
+
+[[variable]]
+name = "status"
+question = "Is disk or load in a concerning state? Answer with one word."
+type = "string"
+allowed_answers = ["ok", "warn", "critical"]
+
+[[variable]]
+name = "summary"
+question = "Give a one-sentence summary of system health."
+type = "string"
+max_length = 80
+```
+
+Then reference in `config.toml`:
+
+```toml
+[[command]]
+name = "ai_health"
+command = "oatbar-llm"
+interval = 300
+
+[[block]]
+name = "ai_status"
+type = "text"
+value = "${ai_health:status} — ${ai_health:summary}"
+```

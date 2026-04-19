@@ -1,0 +1,190 @@
+---
+title: "Advanced Patterns: Dynamic Images and Custom Scripts"
+description: "Build menus, rotating panels, dynamic image widgets, workspace-aware themes, and programmatic block visibility with oatbar variables."
+---
+
+oatbar's variable system and `oatctl var` CLI unlock a wide range of interactive and dynamic patterns beyond simple data display. The examples below combine variables, visibility control, and click handlers to build menus, rotating panels, custom image widgets, and workspace-aware styling. All of these patterns work equally from block `on_mouse_*` handlers and from window manager keybindings.
+
+## Workspace-aware appearance
+
+If you have `oatbar-desktop` enabled, the `${desktop:workspace.value}` variable updates whenever you switch workspaces. You can use it to change the appearance of any block — or the entire bar background — based on the current workspace.
+
+### Per-workspace bar theme
+
+This example tints the bar slightly red on workspace `two` and uses the default color everywhere else:
+
+```toml
+[[command]]
+name="desktop"
+command="oatbar-desktop"
+
+[[var]]
+name="default_block_bg"
+value="${desktop:workspace.value}"
+replace_first_match=true
+replace=[
+  ["^two$","#301919e6"],
+  [".*", "#191919e6"],
+]
+
+[[default_block]]
+background="${default_block_bg}"
+```
+
+### Workspace-specific block visibility
+
+Show a block only on a specific workspace:
+
+```toml
+[[block]]
+show_if_matches=[["${desktop:workspace.value}", "^three$"]]
+```
+
+## Dropdown menu
+
+oatbar has no built-in menu component, but you can build one entirely from blocks and a custom variable. A `show_menu` variable toggles between empty (hidden) and `"show"` (visible):
+
+```toml
+[[bar]]
+blocks_left=["L", "menu", "launch_chrome", "launch_terminal", "R"]
+
+[[default_block]]
+background="#191919e6"
+
+[[default_block]]
+name="menu_child"
+background="#111111e6"
+line_width=3
+overline_color="#191919e6"
+underline_color="#191919e6"
+show_if_matches=[["${show_menu}","show"]]
+
+[[block]]
+name='menu'
+type = 'text'
+value = "${show_menu}"
+replace = [
+   ["^$", "circle-right"],
+   ["show", "circle-left"],
+   ["(.+)","<span font='IcoMoon-Free 12' weight='bold' color='#53e2ae'>$1</span>"],
+]
+on_mouse_left = "oatctl var rotate show_menu right '' show"
+
+[[block]]
+name='launch_chrome'
+type = 'text'
+inherit="menu_child"
+value = "<span font='IcoMoon-Free 12'></span> "
+on_mouse_left = "oatctl var set show_menu ''; chrome"
+
+[[block]]
+name='launch_terminal'
+type = 'text'
+inherit="menu_child"
+value = "<span font='IcoMoon-Free 12'></span> "
+on_mouse_left = "oatctl var set show_menu ''; alacritty"
+```
+
+How it works:
+
+1. `show_menu` starts empty. Child blocks read `show_if_matches` against it and stay hidden.
+2. The `menu` block applies three `replace` rules in sequence: first two map the state to icon names, the third wraps the icon in Pango markup.
+3. Left-clicking the menu button rotates `show_menu` between `""` and `"show"`.
+4. Each child block clears `show_menu` before launching its app, closing the menu.
+5. Child blocks inherit a slightly darker `default_block` style via `inherit="menu_child"`.
+
+Extend this pattern with additional variables to build nested menus.
+
+## Rotating panel
+
+Show one panel at a time and cycle through them with arrow buttons. The `rotation_idx` variable holds the currently visible panel index:
+
+```toml
+[[bar]]
+blocks_left=["L", "rotate_left", "panel_0", "panel_1", "panel_2", "rotate_right", "R"]
+
+[[block]]
+name='rotate_left'
+type = 'text'
+value = "<span font='IcoMoon-Free 12' color='#53e2ae'>circle-left</span>"
+on_mouse_left = "oatctl var rotate rotation_idx left '' 1 2"
+
+[[block]]
+name='rotate_right'
+type = 'text'
+value = "<span font='IcoMoon-Free 12' color='#53e2ae'>circle-right</span>"
+on_mouse_left = "oatctl var rotate rotation_idx right '' 1 2"
+
+[[block]]
+name='panel_0'
+type = 'text'
+value = "<span color='yellow'>Panel 0</span>"
+show_if_matches=[["${rotation_idx}", "^$"]]
+
+[[block]]
+name='panel_1'
+type = 'text'
+value = "<span color='lime'>Panel 1</span>"
+show_if_matches=[["${rotation_idx}", "1"]]
+
+[[block]]
+name='panel_2'
+type = 'text'
+value = "<span color='deeppink'>Panel 2</span>"
+show_if_matches=[["${rotation_idx}", "2"]]
+```
+
+`oatctl var rotate` cycles through a list of values, wrapping at the ends. Each panel block watches for its specific index value in `show_if_matches`.
+
+## Dynamic image block
+
+A command can generate arbitrary PNG images and oatbar will render them. This lets you build fully custom graphical widgets — charts, clocks, anything you can draw:
+
+```python
+import datetime
+import cairo
+import os
+import time
+import sys
+
+while True:
+    WIDTH, HEIGHT = 270, 28
+    sfc = cairo.ImageSurface(cairo.Format.ARGB32, WIDTH, HEIGHT)
+    ctx = cairo.Context(sfc)
+    ctx.set_font_size(16)
+    ctx.select_font_face("Courier", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    ctx.move_to(3, 20)
+    ctx.set_source_rgb(1.0, 1.0, 1.0)
+    time_str="%s" % datetime.datetime.now()
+    ctx.show_text(time_str)
+    ctx.fill()
+
+    output_filename = '/tmp/custom-clock.png'
+    sfc.write_to_png(output_filename)
+
+    print(output_filename)
+    print(time_str)
+    sys.stdout.flush()
+    time.sleep(1)
+```
+
+The script writes a PNG to `/tmp/custom-clock.png` and prints two lines: the file path and a timestamp. Configure oatbar to read them using `line_names`:
+
+```toml
+[[command]]
+name="img-clock"
+command="python3 /home/user/scripts/clock.py"
+line_names=["file_name", "ts"]
+
+[[block]]
+name = 'image'
+type = 'image'
+value = '${img-clock:file_name}'
+updater_value = '${img-clock:ts}'
+```
+
+The `updater_value` field is not displayed — it exists only to invalidate oatbar's image cache. Because `ts` changes every second, oatbar reloads the PNG file on each update instead of serving a cached copy.
+
+<Note>
+  This approach writes and reads a file on every update cycle. For battery-constrained systems, mount `/tmp` as a `tmpfs` to reduce disk writes. CPU usage from the drawing script itself is unavoidable for animated widgets.
+</Note>

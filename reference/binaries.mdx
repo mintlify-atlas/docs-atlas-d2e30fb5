@@ -1,0 +1,355 @@
+---
+title: "Oatbar Binaries: Commands and Flags"
+description: "Complete reference for all binaries shipped with oatbar, including oatbar, oatctl, and companion stream daemons with their CLI flags and feature requirements."
+---
+
+Oatbar ships a suite of binaries: the main bar process, a CLI control tool, and several companion stream daemons that feed data to the bar over the i3bar JSON protocol. All binaries are built from the same Cargo workspace. Optional binaries are gated behind Rust feature flags.
+
+| Binary | Purpose | Feature flag required |
+|---|---|---|
+| `oatbar` | Main bar process | *(always built)* |
+| `oatctl` | CLI tool to control a running oatbar | *(always built)* |
+| `oatbar-desktop` | Workspace and window-title stream | *(always built)* |
+| `oatbar-keyboard` | Keyboard layout and indicator stream | *(always built)* |
+| `oatbar-stats` | CPU, memory, network, and battery stream | *(always built)* |
+| `oatbar-mpris` | MPRIS media player stream | *(always built)* |
+| `oatbar-sni` | Status Notifier Item (system tray) host | *(always built)* |
+| `oatbar-llm` | LLM processor / AI status source | `llm` |
+| `oatbar-mcp` | Model Context Protocol server | `mcp` |
+
+<AccordionGroup>
+
+<Accordion title="oatbar — Main bar process">
+
+The `oatbar` binary reads `~/.config/oatbar/config.toml`, renders the bar(s) onto your X11 or Wayland session, and exposes an IPC socket for `oatctl` and `oatbar-mcp` to connect to.
+
+**Usage**
+
+```bash
+oatbar [OPTIONS]
+```
+
+`oatbar` has no required positional arguments. The instance name used for the IPC socket defaults to `oatbar` and can be overridden at build time or via configuration.
+
+**Feature flags**
+
+| Flag | Effect |
+|---|---|
+| `x11` | Enable X11 rendering backend (enabled by default) |
+| `wayland` | Enable Wayland rendering backend with Sway/Hyprland support (enabled by default) |
+| `raster` / `png` / `jpeg` / `webp` / `bmp` / `ico` | Raster image format support for icons |
+| `svg` | SVG icon support via `resvg` |
+| `gtk4_icons` | Resolve named icon themes using GTK4 / GDK4 (disabled by default) |
+| `profile` | Enable pprof flamegraph profiling (disabled by default) |
+
+</Accordion>
+
+<Accordion title="oatctl — CLI control tool">
+
+`oatctl` communicates with a running `oatbar` instance over a Unix domain socket and allows you to inspect state, update variables, and manage the process lifecycle.
+
+**Usage**
+
+```bash
+oatctl [OPTIONS] <COMMAND>
+```
+
+**Global options**
+
+| Flag | Default | Description |
+|---|---|---|
+| `--instance-name <NAME>` | `oatbar` | Unique name of the oatbar instance to connect to. Must match the name oatbar was started with. |
+
+**Subcommands**
+
+```bash
+oatctl var ls                          # List all variables and their values
+oatctl var get <NAME>                  # Print the current value of a variable
+oatctl var set <NAME> <VALUE>          # Set a variable to a new value
+oatctl var rotate <NAME> <DIRECTION> <VALUE>...  # Rotate a variable through a list
+oatctl poke [--command <NAME>]         # Force immediate refresh of one or all commands
+oatctl terminate                       # Cleanly terminate oatbar via IPC
+oatctl restart                         # Terminate and respawn oatbar detached
+oatctl dump-svg --path <PATH> [--index <N>]  # Dump the bar to an SVG file
+```
+
+**`oatctl var rotate` direction values:** `right`, `left`
+
+If the current variable value is not in the supplied list, `right` jumps to the first value and `left` jumps to the last.
+
+**Examples**
+
+```bash
+# Cycle through a set of themes stored in a variable
+oatctl var rotate my_theme right light dark auto
+
+# Force a command named "weather" to refresh immediately
+oatctl poke --command weather
+
+# Dump bar 0 to /tmp/bar.svg for debugging
+oatctl dump-svg --path /tmp/bar.svg --index 0
+```
+
+</Accordion>
+
+<Accordion title="oatbar-desktop — Workspace and window title stream">
+
+`oatbar-desktop` streams workspace and active window information as i3bar JSON to stdout. It automatically detects the running display server and compositor.
+
+**Usage**
+
+```bash
+oatbar-desktop [WORKSPACE_INDEX]
+```
+
+Pass an optional zero-based workspace index as the sole argument to switch to that workspace instead of entering streaming mode.
+
+**Backend selection**
+
+| Environment | Backend used |
+|---|---|
+| `SWAYSOCK` set | Sway IPC (`swayipc`) — full workspace + window title support |
+| `HYPRLAND_INSTANCE_SIGNATURE` set | Hyprland IPC — full workspace + window title support |
+| `WAYLAND_DISPLAY` set (other compositor) | `wlr-foreign-toplevel-management-v1` — window title only |
+| `DISPLAY` set | X11 via XCB / EWMH atoms |
+
+**Output variables** (block name `workspace` and `window_title`)
+
+| Variable suffix | Description |
+|---|---|
+| `workspace.value` | Name of the currently active workspace |
+| `workspace.active` | Zero-based index of the active workspace |
+| `workspace.variants` | Comma-separated list of all workspace names |
+| `window_title.value` | Title of the currently focused window |
+
+**Feature flags required:** `x11` and/or `wayland`
+
+</Accordion>
+
+<Accordion title="oatbar-keyboard — Keyboard layout stream">
+
+`oatbar-keyboard` streams the current keyboard layout and modifier-lock states (Caps Lock, Num Lock, etc.) as i3bar JSON. It also accepts subcommands to switch layouts.
+
+**Usage**
+
+```bash
+oatbar-keyboard [SUBCOMMAND]
+```
+
+Running without a subcommand enters streaming mode. Subcommands exit immediately after performing the action.
+
+**Subcommands**
+
+```bash
+oatbar-keyboard layout set <INDEX>   # Switch to layout by zero-based index
+oatbar-keyboard layout next          # Cycle to the next available layout
+```
+
+**Backend selection**
+
+| Environment | Backend used |
+|---|---|
+| `SWAYSOCK` set | Sway IPC |
+| `HYPRLAND_INSTANCE_SIGNATURE` set | Hyprland via `hyprctl` |
+| `DISPLAY` set | X11 via XKB extension |
+
+**Output variables** (block name `layout` and `indicator`)
+
+| Variable | Description |
+|---|---|
+| `layout.value` | Name of the active layout (e.g. `us`, `de`) |
+| `layout.active` | Zero-based index of the active layout |
+| `layout.variants` | Comma-separated list of all configured layouts |
+| `indicator.<name>.value` | `on` or `off` for each keyboard indicator (e.g. `caps_lock`, `num_lock`) |
+
+**Example JSON output**
+
+```json
+[
+  {"name":"layout","full_text":"layout: us","active":0,"variants":"us,de","value":"us"},
+  {"name":"indicator","instance":"caps_lock","full_text":"caps_lock: off","value":"off"},
+  {"name":"indicator","instance":"num_lock","full_text":"num_lock: off","value":"off"}
+]
+```
+
+**Feature flags required:** `x11` and/or `wayland`
+
+</Accordion>
+
+<Accordion title="oatbar-stats — System statistics stream">
+
+`oatbar-stats` polls the system for CPU, memory, network interface, and battery statistics and streams them as i3bar JSON.
+
+**Usage**
+
+```bash
+oatbar-stats [--once]
+```
+
+**Flags**
+
+| Flag | Description |
+|---|---|
+| `--once` | Emit a single snapshot and exit (useful for scripting) |
+
+**Output blocks and variables**
+
+*CPU* (block name `cpu`):
+
+| Variable | Description |
+|---|---|
+| `cpu.percent` | CPU utilisation percentage (0–100) |
+| `cpu.temp_c` | CPU temperature in degrees Celsius (if available) |
+
+*Memory* (block name `memory`):
+
+| Variable | Description |
+|---|---|
+| `memory.percent` | Used memory as a percentage |
+| `memory.used` | Used bytes |
+| `memory.free` | Free bytes |
+| `memory.total` | Total bytes |
+
+*Battery* (block name `battery`, one per battery, instance = index):
+
+| Variable | Description |
+|---|---|
+| `battery.state` | Charge state string (`Charging`, `Discharging`, `Full`, etc.) |
+| `battery.charge` | State of charge as a percentage string |
+
+*Network* (block name `net`, one per interface, instance = interface name):
+
+| Variable | Description |
+|---|---|
+| `net.<if>.ipv4_0_addr` | First IPv4 address |
+| `net.<if>.ipv4_0_run` | `true` if interface is running |
+| `net.<if>.ipv4_0_up` | `true` if interface is up |
+| `net.<if>.ipv6_0_addr` | First IPv6 address |
+| `net.<if>.mac_0_addr` | MAC address |
+| `net.<if>.rx_per_sec` | Receive bytes per second (delta since last poll) |
+| `net.<if>.tx_per_sec` | Transmit bytes per second (delta since last poll) |
+
+The poll interval is one second. On the first tick, `rx_per_sec` and `tx_per_sec` are unavailable because there is no previous sample to diff against.
+
+</Accordion>
+
+<Accordion title="oatbar-llm — LLM processor">
+
+`oatbar-llm` runs shell commands, builds a structured prompt from their output, queries a configured LLM provider, and emits the response as i3bar JSON or writes values to files. Requires the `llm` feature flag.
+
+**Usage**
+
+```bash
+oatbar-llm [--config <FILE>] [--mode <MODE>]
+```
+
+**Flags**
+
+| Flag | Default | Description |
+|---|---|---|
+| `-c, --config <FILE>` | `~/.config/oatbar/llm.toml` | Path to the TOML configuration file |
+| `-m, --mode <MODE>` | `json` | Output mode: `json`, `debug`, or `custom` |
+
+**Feature flag:** `llm` (enabled by default). Provider sub-features: `llm-google`, `llm-openai`, `llm-anthropic`, `llm-mistral`, `llm-xai`, `llm-ollama`.
+
+See the [oatbar-llm Configuration Reference](/reference/llm) for the full config schema.
+
+</Accordion>
+
+<Accordion title="oatbar-sni — System tray SNI host">
+
+`oatbar-sni` implements a cross-platform Status Notifier Item (SNI) watcher that registers on DBus, collects tray item metadata, and streams it as i3bar JSON. It also provides CLI subcommands for sending click events and inspecting DBus menus.
+
+**Usage**
+
+```bash
+oatbar-sni [SUBCOMMAND]
+```
+
+Running without a subcommand enters streaming mode as a DBus SNI host. Subcommands exit immediately.
+
+**Subcommands**
+
+```bash
+oatbar-sni activate <DBUS> <BUTTON> <ABS_X> <ABS_Y>
+oatbar-sni dbusmenu print <DBUS_ADDRESS>
+oatbar-sni dbusmenu item-click <DBUS_ADDRESS> --id <ID>
+oatbar-sni dbusmenu item-click <DBUS_ADDRESS> --regex <PATTERN>
+```
+
+`BUTTON` is one of `left`, `middle`, `right`.
+
+See the [System Tray Reference](/reference/tray) for full integration details.
+
+</Accordion>
+
+<Accordion title="oatbar-mpris — MPRIS media player stream">
+
+`oatbar-mpris` connects to the D-Bus session bus, finds the most active MPRIS-compatible media player (preferring `Playing` over `Paused`), and streams metadata and playback state as i3bar JSON. It also accepts control subcommands.
+
+**Usage**
+
+```bash
+oatbar-mpris [SUBCOMMAND]
+```
+
+Running without a subcommand enters streaming mode. Subcommands act on the currently active player and exit immediately.
+
+**Subcommands**
+
+```bash
+oatbar-mpris play
+oatbar-mpris pause
+oatbar-mpris play-pause
+oatbar-mpris next
+oatbar-mpris previous
+oatbar-mpris stop
+oatbar-mpris seek <PERCENT>   # 0.0 – 100.0
+```
+
+See the [MPRIS Media Integration Reference](/reference/mpris) for the full variable list.
+
+</Accordion>
+
+<Accordion title="oatbar-mcp — Model Context Protocol server">
+
+`oatbar-mcp` is a Model Context Protocol server that exposes oatbar's variable system and IPC commands to AI assistants over stdio. Requires the `mcp` feature flag.
+
+**Usage**
+
+```bash
+oatbar-mcp [--instance-name <NAME>]
+```
+
+**Flags**
+
+| Flag | Default | Description |
+|---|---|---|
+| `--instance-name <NAME>` | `oatbar` | Name of the running oatbar instance to connect to |
+
+**Feature flag:** `mcp` (enabled by default).
+
+See the [oatbar-mcp Reference](/reference/mcp) for full tool documentation and connection instructions.
+
+</Accordion>
+
+</AccordionGroup>
+
+## Building with optional features
+
+All default features are enabled when you run `cargo build --release`. To build a minimal binary without optional components, disable the defaults:
+
+```bash
+# Build without LLM and MCP support
+cargo build --release --no-default-features --features x11,wayland,png,svg
+
+# Build only oatbar-mcp
+cargo build --release --features mcp --bin oatbar-mcp
+
+# Build only oatbar-llm with a specific provider
+cargo build --release --features llm-google --bin oatbar-llm
+```
+
+<Note>
+The `gtk4_icons` feature (for resolving named icon themes in `oatbar-sni`) is **not** enabled by default and requires GTK4 development libraries to be present at build time.
+</Note>
